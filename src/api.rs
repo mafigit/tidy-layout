@@ -788,17 +788,95 @@ pub fn pick_seed(drawings: &[(Score, f64)]) -> Option<usize> {
 }
 
 /// TALA's placement can leave wide room between cards: 440 between two cards with four
-/// labelled connections, though the widest label is 222. So the drawing is pushed together,
-/// first from the right, then from below: at the left side of every card, from left to
-/// right, all cards that start there or further right move left together, as far as the
-/// cards beside them let them ([`room_needed`]), or to the gap of two connected cards from
-/// all others where none holds them. Cards that start in one line stay in it, and no card
-/// passes another.
+/// labelled connections, though the widest label is 222. So the drawing is pushed together
+/// ([`squeeze`]): each piece of connected cards alone, in the order of the request; the
+/// first stays, every other stays or goes to the nearest place that keeps the gap of two
+/// connected cards to the pieces before it (closer, it would hold the last squeeze). So a
+/// piece with no connection to the rest, which TALA packs into the room between two cards,
+/// does not hold them apart. Last, all cards together.
 fn push_together(boxes: &mut [Node], edges: &[Edge]) {
+    let mut placed: Vec<usize> = Vec::new();
+    for piece in pieces(boxes.len(), edges) {
+        squeeze(boxes, edges, &piece);
+        let by = nearest_free(|by| {
+            piece.iter().all(|&card| {
+                let moved = Node { top_left: Point { x: boxes[card].top_left.x + by.x, y: boxes[card].top_left.y + by.y }, ..boxes[card].clone() };
+                placed.iter().all(|&other| gap_between(&moved, &boxes[other]) >= CONNECTED_NODE_GAP)
+            })
+        });
+        for &card in &piece {
+            boxes[card].top_left.x += by.x;
+            boxes[card].top_left.y += by.y;
+        }
+        placed.extend(piece);
+    }
+    squeeze(boxes, edges, &placed);
+}
+
+/// The pieces of cards that connections hold together, in the order of their first cards.
+fn pieces(count: usize, edges: &[Edge]) -> Vec<Vec<usize>> {
+    let mut piece_of: Vec<usize> = (0..count).collect();
+    fn root(piece_of: &mut [usize], card: usize) -> usize {
+        let mut at = card;
+        while piece_of[at] != at {
+            at = piece_of[at];
+        }
+        piece_of[card] = at;
+        at
+    }
+    for edge in edges {
+        let (from, to) = (root(&mut piece_of, edge.from), root(&mut piece_of, edge.to));
+        piece_of[from.max(to)] = from.min(to);
+    }
+    let mut pieces: Vec<Vec<usize>> = Vec::new();
+    let mut index: Vec<Option<usize>> = vec![None; count];
+    for card in 0..count {
+        let at = root(&mut piece_of, card);
+        match index[at] {
+            Some(piece) => pieces[piece].push(card),
+            None => {
+                index[at] = Some(pieces.len());
+                pieces.push(vec![card]);
+            }
+        }
+    }
+    pieces
+}
+
+/// The shortest move that `fits`, on a grid of [`CARD_GAP`], ring by ring. Far enough out
+/// every move fits.
+fn nearest_free(fits: impl Fn(Point) -> bool) -> Point {
+    for ring in 0_i64.. {
+        let mut best: Option<(i64, Point)> = None;
+        for dx in -ring..=ring {
+            for dy in -ring..=ring {
+                if dx.abs().max(dy.abs()) != ring {
+                    continue;
+                }
+                let at = Point { x: dx as f64 * CARD_GAP, y: dy as f64 * CARD_GAP };
+                let distance = dx * dx + dy * dy;
+                if best.is_none_or(|(least, _)| distance < least) && fits(at) {
+                    best = Some((distance, at));
+                }
+            }
+        }
+        if let Some((_, at)) = best {
+            return at;
+        }
+    }
+    unreachable!("the rings never end")
+}
+
+/// Pushes these cards together, first from the right, then from below: at the left side of
+/// every card, from left to right, all of them that start there or further right move left
+/// together, as far as the cards beside them let them ([`room_needed`]), or to the gap of two
+/// connected cards from all others where none holds them. Cards that start in one line stay
+/// in it, and no card passes another.
+fn squeeze(boxes: &mut [Node], edges: &[Edge], cards: &[usize]) {
     for rows in [false, true] {
         let span = |card: &Node| if rows { (card.top_left.y, card.bottom()) } else { (card.top_left.x, card.right()) };
         let across = |card: &Node| if rows { (card.top_left.x, card.right()) } else { (card.top_left.y, card.bottom()) };
-        let mut cuts: Vec<f64> = boxes.iter().map(|card| span(card).0).collect();
+        let mut cuts: Vec<f64> = cards.iter().map(|&card| span(&boxes[card]).0).collect();
         cuts.sort_by(f64::total_cmp);
         cuts.dedup();
         // Each cut is where the cards to move start, less what the cuts before took.
@@ -806,15 +884,17 @@ fn push_together(boxes: &mut [Node], edges: &[Edge]) {
         for cut in cuts {
             let cut = cut - taken;
             let mut by = f64::INFINITY;
-            for (left, stays) in boxes.iter().enumerate() {
+            for &left in cards {
+                let stays = &boxes[left];
                 if span(stays).0 >= cut {
                     continue;
                 }
-                for (right, moves) in boxes.iter().enumerate() {
-                    if span(moves).0 < cut || span(moves).0 < span(stays).1 {
+                for &right in cards {
+                    let moving = &boxes[right];
+                    if span(moving).0 < cut || span(moving).0 < span(stays).1 {
                         continue;
                     }
-                    let (a, b) = (across(stays), across(moves));
+                    let (a, b) = (across(stays), across(moving));
                     let beside = (b.0 - a.1).max(a.0 - b.1) < CONNECTED_NODE_GAP;
                     let label = edges
                         .iter()
@@ -822,22 +902,24 @@ fn push_together(boxes: &mut [Node], edges: &[Edge]) {
                         .map(|edge| if rows { edge.min_height } else { edge.min_width })
                         .reduce(f64::max);
                     if let Some(room) = room_needed(beside, label) {
-                        by = by.min(span(moves).0 - span(stays).1 - room);
+                        by = by.min(span(moving).0 - span(stays).1 - room);
                     }
                 }
             }
             // Nothing beside them and nothing connected: they come as close as an empty
             // column or row lets them.
             if by.is_infinite() {
-                let reach = boxes.iter().map(span).filter(|(start, _)| *start < cut).map(|(_, end)| end).fold(f64::NEG_INFINITY, f64::max);
+                let reach = cards.iter().map(|&card| span(&boxes[card])).filter(|(start, _)| *start < cut).map(|(_, end)| end).fold(f64::NEG_INFINITY, f64::max);
                 by = cut - reach - CONNECTED_NODE_GAP;
             }
             if by.is_finite() && by > 0.0 {
-                for card in boxes.iter_mut().filter(|card| span(card).0 >= cut) {
-                    if rows {
-                        card.top_left.y -= by;
-                    } else {
-                        card.top_left.x -= by;
+                for &card in cards {
+                    if span(&boxes[card]).0 >= cut {
+                        if rows {
+                            boxes[card].top_left.y -= by;
+                        } else {
+                            boxes[card].top_left.x -= by;
+                        }
                     }
                 }
                 taken += by;
