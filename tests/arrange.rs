@@ -276,3 +276,32 @@ fn on_random_diagrams_no_empty_column_or_row_is_wider_than_it_needs() {
         }
     }
 }
+
+/// Five frames as blocks: `a` with four labelled connections to `b`, and to `c` and `d`; `e`
+/// alone. TALA packs `e` between `a` and `b`, where it held `b` 340 away from `a`, though 222
+/// is the widest label: a piece with no connection to the rest goes out of their way.
+#[test]
+fn a_card_with_no_connection_to_the_rest_does_not_hold_them_apart() {
+    let block = |id: &str, x: f64, y: f64, width: f64, height: f64| json!({ "id": id, "x": x, "y": y, "width": width, "height": height });
+    let mut cards = vec![
+        block("a", 840.0, 253.0, 792.0, 520.0), block("b", 2529.0, 197.0, 800.0, 540.0),
+        block("c", 974.0, 923.0, 260.0, 360.0), block("d", 1260.0, 923.0, 260.0, 180.0),
+        block("e", 1695.0, 773.0, 260.0, 180.0),
+    ];
+    let connections = [
+        labelled("a", "b", 145.0), labelled("a", "b", 201.0), labelled("a", "b", 117.0), labelled("a", "b", 222.0),
+        labelled("a", "c", 117.0), labelled("a", "d", 117.0),
+    ];
+    // Also when `e` comes first in the request.
+    for _ in 0..2 {
+        let answer = arranged(json!({ "cards": cards, "connections": connections }));
+        let at = |id: &str| answer.cards.iter().find(|card| card.id == id).unwrap();
+        let (beside, above) = apart(at("a"), at("b"));
+        assert_eq!(beside.max(above), 222.0, "{:?}", answer.cards);
+        // It keeps the gap of two connected cards: closer, it would hold the cards beside it.
+        for other in ["a", "b", "c", "d"] {
+            assert!(gap(at("e"), at(other)) >= 60.0, "e and {other}: {:?}", answer.cards);
+        }
+        cards.rotate_right(1);
+    }
+}
