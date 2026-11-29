@@ -10,7 +10,7 @@ use crate::pipeline::{Drawing, SEEDS, layout};
 use crate::place::prescale;
 use crate::placement::{closest_unoccupied, does_overlap, fill_placement_points, move_node_to_best, round_to_cell};
 use crate::placementcost::edge_length::SIDE_EDGE_SPACING;
-use crate::policy::LABEL_PADDING;
+use crate::policy::{CONNECTED_NODE_GAP, LABEL_PADDING};
 use crate::routing::coordinator::route_edges_with_labels;
 use crate::routing::labels;
 use crate::routing::router::Costs;
@@ -787,6 +787,76 @@ pub fn pick_seed(drawings: &[(Score, f64)]) -> Option<usize> {
     best_seed(&scores).map(|best| keeping[best])
 }
 
+/// TALA's placement can leave wide room between cards: 440 between two cards with four
+/// labelled connections, though the widest label is 222. So the drawing is pushed together,
+/// first from the right, then from below: at the left side of every card, from left to
+/// right, all cards that start there or further right move left together, as far as the
+/// cards beside them let them ([`room_needed`]), or to the gap of two connected cards from
+/// all others where none holds them. Cards that start in one line stay in it, and no card
+/// passes another.
+fn push_together(boxes: &mut [Node], edges: &[Edge]) {
+    for rows in [false, true] {
+        let span = |card: &Node| if rows { (card.top_left.y, card.bottom()) } else { (card.top_left.x, card.right()) };
+        let across = |card: &Node| if rows { (card.top_left.x, card.right()) } else { (card.top_left.y, card.bottom()) };
+        let mut cuts: Vec<f64> = boxes.iter().map(|card| span(card).0).collect();
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup();
+        // Each cut is where the cards to move start, less what the cuts before took.
+        let mut taken = 0.0;
+        for cut in cuts {
+            let cut = cut - taken;
+            let mut by = f64::INFINITY;
+            for (left, stays) in boxes.iter().enumerate() {
+                if span(stays).0 >= cut {
+                    continue;
+                }
+                for (right, moves) in boxes.iter().enumerate() {
+                    if span(moves).0 < cut || span(moves).0 < span(stays).1 {
+                        continue;
+                    }
+                    let (a, b) = (across(stays), across(moves));
+                    let beside = (b.0 - a.1).max(a.0 - b.1) < CONNECTED_NODE_GAP;
+                    let label = edges
+                        .iter()
+                        .filter(|edge| (edge.from, edge.to) == (left, right) || (edge.from, edge.to) == (right, left))
+                        .map(|edge| if rows { edge.min_height } else { edge.min_width })
+                        .reduce(f64::max);
+                    if let Some(room) = room_needed(beside, label) {
+                        by = by.min(span(moves).0 - span(stays).1 - room);
+                    }
+                }
+            }
+            // Nothing beside them and nothing connected: they come as close as an empty
+            // column or row lets them.
+            if by.is_infinite() {
+                let reach = boxes.iter().map(span).filter(|(start, _)| *start < cut).map(|(_, end)| end).fold(f64::NEG_INFINITY, f64::max);
+                by = cut - reach - CONNECTED_NODE_GAP;
+            }
+            if by.is_finite() && by > 0.0 {
+                for card in boxes.iter_mut().filter(|card| span(card).0 >= cut) {
+                    if rows {
+                        card.top_left.y -= by;
+                    } else {
+                        card.top_left.x -= by;
+                    }
+                }
+                taken += by;
+            }
+        }
+    }
+}
+
+/// The room a card that stays keeps before one that moves towards it: the gap of two connected
+/// cards, or the widest label of their connections (its width when they move sideways, its
+/// height when up). `beside`: they lie side by side, less than that gap from being off each
+/// other's line. Cards neither beside each other nor connected can pass: `None`.
+fn room_needed(beside: bool, label: Option<f64>) -> Option<f64> {
+    match (beside, label) {
+        (false, None) => None,
+        (_, label) => Some(label.unwrap_or(0.0).max(CONNECTED_NODE_GAP)),
+    }
+}
+
 /// Where each card of the request lies in a drawing, with the size it is given: in the order
 /// of the request.
 fn arranged_boxes(drawing: &Drawing, sizes: &[Node]) -> Result<Vec<Node>, String> {
@@ -859,6 +929,8 @@ pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
     let measured: Vec<(Score, f64)> = drawings.iter().map(|(_, score, boxes)| (*score, smallest_gap(boxes))).collect();
     let best = pick_seed(&measured).ok_or(format!("no seed keeps every two cards {CARD_GAP} apart"))?;
     let (seed, _, boxes) = &drawings[best];
+    let mut boxes = boxes.clone();
+    push_together(&mut boxes, &given.edges);
 
     let corner = |cards: &mut dyn Iterator<Item = Point>| {
         cards.fold(Point { x: f64::INFINITY, y: f64::INFINITY }, |low, p| Point { x: low.x.min(p.x), y: low.y.min(p.y) })
