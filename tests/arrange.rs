@@ -4,7 +4,7 @@
 
 //! What the editor relies on when it asks the engine to arrange a diagram.
 
-use tidy_layout::api::{ArrangeRequest, ArrangeResponse, ArrangedCard, CARD_GAP, arrange, arrange_json, pick_seed};
+use tidy_layout::api::{ArrangeRequest, ArrangeResponse, ArrangedCard, CARD_GAP, RouteRequest, arrange, arrange_json, pick_seed, route};
 use tidy_layout::graph::{Edge, Graph, Node, Point};
 use tidy_layout::pipeline::{SEEDS, layout_best};
 use tidy_layout::score::Score;
@@ -118,12 +118,15 @@ fn the_seed_is_tala_s_pick_where_that_keeps_the_gap() {
     let answer = arranged(landscape());
     let best = layout_best(&landscape_graph(), &SEEDS).unwrap();
     assert_eq!(answer.seed, best.seed);
-    // The places are TALA's, moved as a whole.
+    // The places are TALA's, with empty columns and rows narrowed: the cards stand in TALA's
+    // order, left to right and top to bottom.
     let drawing = &best.drawing.graph;
     let at = |id: usize| drawing.nodes[(0..drawing.nodes.len()).find(|node| drawing.id(*node) == id as i64).unwrap()].top_left;
-    let (dx, dy) = (answer.cards[0].x - at(0).x, answer.cards[0].y - at(0).y);
-    for (id, card) in answer.cards.iter().enumerate() {
-        assert_eq!((card.x - dx, card.y - dy), (at(id).x, at(id).y), "{}", card.id);
+    for (i, first) in answer.cards.iter().enumerate() {
+        for (j, second) in answer.cards.iter().enumerate().skip(i + 1) {
+            assert_eq!(first.x.total_cmp(&second.x), at(i).x.total_cmp(&at(j).x), "{} and {}", first.id, second.id);
+            assert_eq!(first.y.total_cmp(&second.y), at(i).y.total_cmp(&at(j).y), "{} and {}", first.id, second.id);
+        }
     }
 }
 
@@ -173,4 +176,103 @@ fn json_in_and_out() {
     assert_eq!(answer, json!({ "cards": [{ "id": "a", "x": 0.0, "y": 0.0, "width": 220.0, "height": 120.0 }], "seed": answer["seed"] }));
     let failure: Value = serde_json::from_str(&arrange_json("{}")).unwrap();
     assert!(failure["error"].as_str().unwrap().starts_with("not an arrange request"), "{failure}");
+}
+
+/// The room between two cards along the axis that separates them.
+fn apart(a: &ArrangedCard, b: &ArrangedCard) -> (f64, f64) {
+    ((b.x - (a.x + a.width)).max(a.x - (b.x + b.width)), (b.y - (a.y + a.height)).max(a.y - (b.y + b.height)))
+}
+
+fn labelled(from: &str, to: &str, width: f64) -> Value {
+    json!({ "from": from, "to": to, "label": { "width": width, "height": 22 } })
+}
+
+/// TALA leaves 440 between two cards with four labelled connections, and 280 between two large
+/// ones with one: an empty column or row is no wider than what crosses it needs.
+#[test]
+fn an_empty_column_or_row_is_as_wide_as_the_widest_label_across_it() {
+    let four = [labelled("a", "b", 145.0), labelled("a", "b", 201.0), labelled("a", "b", 117.0), labelled("a", "b", 222.0)];
+    let answer = arranged(json!({ "cards": [card("a", 0.0, 0.0), card("b", 600.0, 0.0)], "connections": four }));
+    let (beside, above) = apart(&answer.cards[0], &answer.cards[1]);
+    assert_eq!(beside.max(above), 222.0, "{:?}", answer.cards);
+
+    let large = |id: &str, width: f64, height: f64| json!({ "id": id, "x": 0, "y": 0, "width": width, "height": height });
+    let answer = arranged(json!({
+        "cards": [large("a", 792.0, 520.0), large("b", 800.0, 632.0)],
+        "connections": [labelled("a", "b", 145.0), labelled("a", "b", 201.0)],
+    }));
+    let (beside, above) = apart(&answer.cards[0], &answer.cards[1]);
+    // One above the other: a label lies beside a line that runs down, 22 high, so the gap is
+    // that of two connected cards.
+    let wanted = if above > beside { 60.0 } else { 201.0 };
+    assert_eq!(beside.max(above), wanted, "{:?}", answer.cards);
+}
+
+
+/// xorshift64.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+/// Whatever the diagram: no two cards closer than the editor's gap, the routes can be laid, and
+/// no empty column or row is wider than the widest label across it, or 60.
+#[test]
+fn on_random_diagrams_no_empty_column_or_row_is_wider_than_it_needs() {
+    let mut random = Random(20261129);
+    for diagram in 0..150 {
+        let count = 2 + random.below(8) as usize;
+        let cards: Vec<Value> = (0..count)
+            .map(|i| {
+                let (width, height) = (120 + 20 * random.below(30), 80 + 20 * random.below(20));
+                json!({ "id": format!("c{i}"), "x": 20 * random.below(70), "y": 20 * random.below(45), "width": width, "height": height })
+            })
+            .collect();
+        let mut connections = Vec::new();
+        for _ in 0..random.below(3 * count as u64) {
+            let (from, to) = (random.below(count as u64), random.below(count as u64));
+            let label = (random.below(2) == 0).then(|| json!({ "width": 40 + random.below(200), "height": 22 }));
+            connections.push(json!({ "from": format!("c{from}"), "to": format!("c{to}"), "label": label }));
+        }
+        let value = json!({ "cards": cards, "connections": connections });
+        let answer = arranged(value.clone());
+        for (i, first) in answer.cards.iter().enumerate() {
+            for second in &answer.cards[i + 1..] {
+                assert!(gap(first, second) >= CARD_GAP, "diagram {diagram}: {} and {} are {} apart", first.id, second.id, gap(first, second));
+            }
+        }
+        let placed: Vec<Value> = answer.cards.iter().map(|c| json!({ "id": c.id, "x": c.x, "y": c.y, "width": c.width, "height": c.height })).collect();
+        let request: RouteRequest = serde_json::from_value(json!({ "cards": placed, "connections": value["connections"] })).unwrap();
+        route(&request).unwrap_or_else(|error| panic!("diagram {diagram}: {error}"));
+
+        let at = |id: &str| answer.cards.iter().find(|c| c.id == id).unwrap();
+        for rows in [false, true] {
+            let span = |c: &ArrangedCard| if rows { (c.y, c.y + c.height) } else { (c.x, c.x + c.width) };
+            let mut spans: Vec<(f64, f64)> = answer.cards.iter().map(span).collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut reach = spans[0].1;
+            for (start, end) in spans {
+                if start > reach {
+                    let needed = value["connections"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|c| {
+                            let (from, to) = (span(at(c["from"].as_str().unwrap())), span(at(c["to"].as_str().unwrap())));
+                            (from.1 <= reach && to.0 >= start) || (to.1 <= reach && from.0 >= start)
+                        })
+                        .filter_map(|c| c["label"][if rows { "height" } else { "width" }].as_f64())
+                        .fold(60.0, f64::max);
+                    assert!(start - reach <= needed, "diagram {diagram}: an empty {} {} wide, {needed} needed", if rows { "row" } else { "column" }, start - reach);
+                }
+                reach = reach.max(end);
+            }
+        }
+    }
 }
