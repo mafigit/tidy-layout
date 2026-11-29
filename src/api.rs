@@ -442,6 +442,113 @@ fn separate_lines(cards: &[Node], edges: &[Edge], routes: &mut [Vec<Point>]) {
     routes.iter_mut().for_each(tidy);
 }
 
+/// Ours, not TALA's: the ends of the lines on one side of a card are spread evenly over it.
+/// TALA lets them leave close together, and `separate_lines` keeps them only `LINE_GAPS` apart,
+/// so a card with many connections has them bunched in the middle of a side. Here the ends on
+/// one side split it into equal parts, in the order they had, so no two lines cross for it. A
+/// line straight from card to card stays where it is (it would move on the other card too), and
+/// the ends beside it share the room up to it. An end moves with the first piece of its line,
+/// sideways, and its label with it. A move that takes its line through a card, onto another line,
+/// under another label or back past its next bend is not made: that end then stays too, and the
+/// others are spread around it.
+fn spread_ends(cards: &[Node], edges: &[Edge], routes: &mut [Vec<Point>], sizes: &[Option<labels::LabelSize>], places: &[Option<Point>]) {
+    let labels: Vec<(usize, Area)> = (0..places.len()).filter_map(|label| Some((label, Area::of_label(places[label]?, sizes[label]?)))).collect();
+    routes.iter_mut().for_each(tidy);
+    // An end: its route and whether it is the route's start.
+    type End = (usize, bool);
+    let point_of = |routes: &[Vec<Point>], (route, start): End| if start { routes[route][0] } else { routes[route][routes[route].len() - 1] };
+    for (index, card) in cards.iter().enumerate() {
+        let (left, top) = (card.top_left.x, card.top_left.y);
+        // Each side: where it lies across, whether lines leave it upright, where it starts and
+        // how long it is.
+        let sides = [
+            (top, true, left, card.width),
+            (top + card.height, true, left, card.width),
+            (left, false, top, card.height),
+            (left + card.width, false, top, card.height),
+        ];
+        for (line, upright, from, length) in sides {
+            let mut ends: Vec<End> = Vec::new();
+            for (route, points) in routes.iter().enumerate() {
+                if points.len() < 2 {
+                    continue;
+                }
+                for start in [true, false] {
+                    let owner = if start { edges[route].from } else { edges[route].to };
+                    if owner != index {
+                        continue;
+                    }
+                    let (end, next) = if start { (points[0], points[1]) } else { (points[points.len() - 1], points[points.len() - 2]) };
+                    let leaves = across(end, upright) == across(next, upright) && along(end, upright) != along(next, upright);
+                    let at = across(end, upright);
+                    if along(end, upright) == line && leaves && from < at && at < from + length {
+                        ends.push((route, start));
+                    }
+                }
+            }
+            if ends.len() < 2 {
+                continue;
+            }
+            ends.sort_by(|p, q| across(point_of(routes, *p), upright).total_cmp(&across(point_of(routes, *q), upright)).then(p.cmp(q)));
+            // A straight line from card to card stays; so does an end whose move went wrong.
+            let mut stays: Vec<bool> = ends.iter().map(|(route, _)| routes[*route].len() == 2).collect();
+            let held: Vec<Vec<Point>> = routes.to_vec();
+            loop {
+                for (route, _) in &ends {
+                    routes[*route] = held[*route].clone();
+                }
+                // The places: between the corners and the ends that stay, evenly.
+                let mut targets: Vec<f64> = ends.iter().map(|end| across(point_of(&held, *end), upright)).collect();
+                let mut low = (from, None::<usize>);
+                for n in 0..=ends.len() {
+                    if n < ends.len() && !stays[n] {
+                        continue;
+                    }
+                    let high = if n < ends.len() { targets[n] } else { from + length };
+                    let first = low.1.map_or(0, |at| at + 1);
+                    let count = n - first;
+                    for k in 0..count {
+                        let place = low.0 + (k + 1) as f64 * (high - low.0) / (count + 1) as f64;
+                        targets[first + k] = place.round().clamp(from + END_FROM_CORNER, from + length - END_FROM_CORNER);
+                    }
+                    low = (high, Some(n));
+                }
+                for ((route, start), to) in ends.iter().zip(&targets) {
+                    let last = routes[*route].len() - 1;
+                    for point in if *start { [0, 1] } else { [last, last - 1] } {
+                        let moved = &mut routes[*route][point];
+                        if upright { moved.x = *to } else { moved.y = *to }
+                    }
+                }
+                // Which moved routes went wrong.
+                let wrong: Vec<usize> = (0..ends.len())
+                    .filter(|n| !stays[*n])
+                    .filter(|n| {
+                        let (route, start) = ends[*n];
+                        let (now, was) = (&routes[route], &held[route]);
+                        let last = now.len() - 1;
+                        // The bend after the moved piece: the next piece keeps its way, or vanishes.
+                        let (bend, beyond) = if start { (1, 2) } else { (last - 1, last - 2) };
+                        let turned_back = beyond <= last
+                            && (across(now[beyond], upright) - across(now[bend], upright)).signum() * (across(was[beyond], upright) - across(was[bend], upright)).signum() < 0.0;
+                        let through_a_card = now.windows(2).any(|part| cards.iter().any(|card| through(card, part[0], part[1])));
+                        let on_another = (0..routes.len()).any(|other| other != route && on_one_line(now, &routes[other]) && !on_one_line(was, &held[other]));
+                        let under = |points: &[Point]| labels.iter().filter(|(label, area)| *label != route && points.windows(2).any(|part| area.crossed_by(part[0], part[1], CROSSED_SLACK))).count();
+                        turned_back || through_a_card || on_another || under(now) > under(was)
+                    })
+                    .collect();
+                if wrong.is_empty() {
+                    break;
+                }
+                for n in wrong {
+                    stays[n] = true;
+                }
+            }
+        }
+    }
+    routes.iter_mut().for_each(tidy);
+}
+
 /// A label goes with its line: where `separate_lines` moved the piece a label lay beside, the
 /// label moves by as much, and stays beside what is left of the piece.
 fn follow_lines(was: &[Vec<Point>], now: &[Vec<Point>], sizes: &[Option<labels::LabelSize>], places: &mut [Option<Point>]) {
@@ -710,6 +817,9 @@ pub fn route(request: &RouteRequest) -> Result<RouteResponse, String> {
     let ported = kept.clone();
     separate_lines(&graph.nodes, &graph.edges, &mut kept);
     follow_lines(&ported, &kept, &sizes, &mut places);
+    let separated = kept.clone();
+    spread_ends(&graph.nodes, &graph.edges, &mut kept, &sizes, &places);
+    follow_lines(&separated, &kept, &sizes, &mut places);
     clear_labels(&graph.nodes, &kept, &sizes, &mut places);
     make_room(&graph.nodes, &graph.edges, &mut kept, &sizes, &mut places);
     let routes = edge_of

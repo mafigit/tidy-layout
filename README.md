@@ -13,6 +13,10 @@ with a small API of its own on top. It is not affiliated with or endorsed by Ter
   - No two connectors lie on one line. TALA lets connections of one card share an end and the
     line from it; here each gets its own line, 16 apart (closer where a card is in the way),
     and its own end on the card's side.
+  - The ends of the connectors on one side of a card split that side into equal parts, in the
+    order they had, not bunched where TALA let them leave. A connector straight from card to
+    card stays, and so does an end whose line would then run through a card, onto another line
+    or under a label: the others share the room beside it.
   - A label that would lie under a line, on a card or on another label moves to the nearest
     place beside its own line that is clear of all of them. Where there is none, lines that
     run beside its line move aside to make room for it, if they can. Where they cannot (their
