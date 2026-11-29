@@ -273,8 +273,8 @@ fn every_route_joins_its_cards_and_stays_out_of_all_cards() {
         }
     }
     // 1045 of them are straight lines as TALA routes them; pulling shared lines apart takes a
-    // jog out of two more.
-    assert_eq!((routes_checked, lines), (3758, 1047));
+    // jog out of two more, and spreading the ends over the sides of the cards out of three more.
+    assert_eq!((routes_checked, lines), (3758, 1050));
 }
 
 /// What lies wrong with the labels of an answer, in words: a label on a card, on another label,
@@ -461,10 +461,11 @@ fn labels_lie_under_fewer_lines_than_in_talas_answer() {
         let labels: f64 = answer.labels.iter().flatten().map(|place| 5.0 * place.x + 7.0 * place.y).sum();
         everything += lines + labels;
     }
-    assert_eq!(everything, 29990530.0);
+    assert_eq!(everything, 29996268.0);
     // Pinned: counted once, 2026-11-24, as (TALA's answer, ours). A label under two lines
-    // counts twice. A change here means lines or labels go to other places.
-    assert_eq!((crossed, covering), ((153, 69), (94, 93)));
+    // counts twice. A change here means lines or labels go to other places. Ours was 69 under
+    // lines before the ends were spread over the sides of the cards (2026-11-29).
+    assert_eq!((crossed, covering), ((153, 67), (94, 93)));
 }
 
 /// Which routes lie on each other, in words: two connections with pieces on one line that share
@@ -505,8 +506,9 @@ fn shared_lines(answer: &tidy_layout::api::RouteResponse) -> Vec<String> {
 }
 
 /// Ours, where TALA differs: two connections leave a card at the same point and share the line
-/// down to where the first turns off. `route` gives each its own line, 16 apart, the one that
-/// turns off first on the side it turns to, so the two never cross.
+/// down to where the first turns off. `route` gives each its own line, and spreads their ends
+/// over the side of the card: a third and two thirds along it, the one that turns off first on
+/// the side it turns to, so the two never cross.
 #[test]
 fn two_connections_from_one_card_keep_their_own_lines() {
     let answer = route(&request(json!({
@@ -515,9 +517,92 @@ fn two_connections_from_one_card_keep_their_own_lines() {
     })))
     .unwrap();
     // TALA: both down x = 370 from (370, 120), the first to y = 280, the second to y = 680.
-    assert_eq!(points(&answer.routes[0]), vec![(378.0, 120.0), (378.0, 280.0), (1000.0, 280.0)]);
-    assert_eq!(points(&answer.routes[1]), vec![(362.0, 120.0), (362.0, 680.0), (900.0, 680.0)]);
+    assert_eq!(points(&answer.routes[0]), vec![(407.0, 120.0), (407.0, 280.0), (1000.0, 280.0)]);
+    assert_eq!(points(&answer.routes[1]), vec![(333.0, 120.0), (333.0, 680.0), (900.0, 680.0)]);
     assert_eq!(shared_lines(&answer), Vec::<String>::new());
+}
+
+/// Ours: the ends of the connections on one side of a card split it into equal parts, in the
+/// order the lines had, so none of them crosses another for it. A line straight from card to
+/// card stays where it is, and the others share the room beside it.
+#[test]
+fn ends_on_one_side_of_a_card_are_spread_evenly_over_it() {
+    let answer = routed(&[(260.0, 0.0), (1000.0, 220.0), (900.0, 620.0), (600.0, 400.0)], &[(0, 1), (0, 2), (0, 3)]);
+    // Before: all three left the bottom of the first card, at x = 414, 333 and 398.
+    let starts: Vec<(f64, f64)> = answer.routes.iter().map(|route| (route[0].x, route[0].y)).collect();
+    assert_eq!(starts, vec![(425.0, 120.0), (315.0, 120.0), (370.0, 120.0)]);
+    assert_eq!(through_cards(&[(260.0, 0.0), (1000.0, 220.0), (900.0, 620.0), (600.0, 400.0)], &answer), Vec::<usize>::new());
+    assert_eq!(shared_lines(&answer), Vec::<String>::new());
+}
+
+/// How many card sides have two or more ends of lines on them, and on how many of those two
+/// neighbouring ends are crowded: closer together than half of the gap they would have if the
+/// ends were spread evenly over the side.
+fn crowded_sides(cards: &[(f64, f64)], answer: &tidy_layout::api::RouteResponse) -> (usize, usize) {
+    let (mut sides, mut crowded) = (0, 0);
+    for &(x, y) in cards {
+        // (fixed coordinate, along x?, from, to) for the top, bottom, left and right side.
+        for (line, level, from, to) in [(y, true, x, x + 220.0), (y + 120.0, true, x, x + 220.0), (x, false, y, y + 120.0), (x + 220.0, false, y, y + 120.0)] {
+            let mut ends: Vec<f64> = answer
+                .routes
+                .iter()
+                .filter(|route| !route.is_empty())
+                .flat_map(|route| [route[0], *route.last().unwrap()])
+                .filter(|end| {
+                    let (on, at) = if level { (end.y, end.x) } else { (end.x, end.y) };
+                    on == line && from < at && at < to
+                })
+                .map(|end| if level { end.x } else { end.y })
+                .collect();
+            if ends.len() < 2 {
+                continue;
+            }
+            ends.sort_by(f64::total_cmp);
+            sides += 1;
+            let even = (to - from) / (ends.len() + 1) as f64;
+            if ends.windows(2).any(|pair| pair[1] - pair[0] < even / 2.0) {
+                crowded += 1;
+            }
+        }
+    }
+    (sides, crowded)
+}
+
+/// Whatever the layout: the ends of the lines on one side of a card are seldom crowded, and
+/// every route still keeps clear of the cards.
+#[test]
+fn ends_on_one_side_are_seldom_crowded() {
+    let mut random = Random(20261129);
+    let (mut sides, mut crowded, mut through) = (0, 0, 0);
+    for round in 0..600 {
+        let gap = if round % 2 == 0 { 60.0 } else { 20.0 };
+        let mut places: Vec<(f64, f64)> = Vec::new();
+        let wanted = 3 + random.below(8) as usize;
+        let mut tries = 0;
+        while places.len() < wanted && tries < 400 {
+            tries += 1;
+            let place = (20.0 * random.below(70) as f64, 20.0 * random.below(45) as f64);
+            if places.iter().all(|other| (place.0 - other.0).abs() >= 220.0 + gap || (place.1 - other.1).abs() >= 120.0 + gap) {
+                places.push(place);
+            }
+        }
+        let mut joined: Vec<(usize, usize)> = Vec::new();
+        for _ in 0..random.below(2 * places.len() as u64) {
+            let (from, to) = (random.below(places.len() as u64) as usize, random.below(places.len() as u64) as usize);
+            if from != to {
+                joined.push((from, to));
+            }
+        }
+        let answer = routed(&places, &joined);
+        let (s, c) = crowded_sides(&places, &answer);
+        sides += s;
+        crowded += c;
+        through += through_cards(&places, &answer).len();
+    }
+    // Pinned: counted once, 2026-11-29. Before the ends were spread: 185 of the 1150 sides were
+    // crowded. Most that still are hold two straight lines between the same two cards, or an end
+    // whose line would run through a card if it moved.
+    assert_eq!((sides, crowded, through), (1150, 64, 0));
 }
 
 /// Whatever the layout: after `route` hardly any two connections lie on one line. (That every
@@ -609,7 +694,7 @@ fn lines_beside_a_card_come_closer_together() {
 }
 
 /// The end of a line stays on the side of its card, 8 from the corners: on a card only 30 wide
-/// two lines have 14 between them, so they come 12 apart, not 16.
+/// two lines split the side into thirds, 10 apart.
 #[test]
 fn the_ends_of_lines_stay_on_the_side_of_a_narrow_card() {
     let answer = route(&request(json!({
@@ -622,6 +707,6 @@ fn the_ends_of_lines_stay_on_the_side_of_a_narrow_card() {
     })))
     .unwrap();
     let starts: Vec<(f64, f64)> = answer.routes.iter().map(|route| (route[0].x, route[0].y)).collect();
-    assert_eq!(starts, vec![(376.0, 120.0), (364.0, 120.0)]);
+    assert_eq!(starts, vec![(375.0, 120.0), (365.0, 120.0)]);
     assert_eq!(shared_lines(&answer), Vec::<String>::new());
 }
