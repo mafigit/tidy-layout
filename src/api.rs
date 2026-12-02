@@ -737,6 +737,108 @@ fn make_room(cards: &[Node], edges: &[Edge], routes: &mut Vec<Vec<Point>>, sizes
     routes.iter_mut().for_each(tidy);
 }
 
+/// How far the first loop from a card to itself reaches out of the card, and how much further
+/// each next loop out of the same corner reaches, so that it lies around the ones before it.
+const LOOP_REACH: f64 = 24.0;
+const LOOP_STEP: f64 = 16.0;
+/// How far from its corner the first loop leaves and enters its card; the next ones further.
+const LOOP_FOOT: f64 = 20.0;
+/// The corners a loop is tried at, in this order, as the side they lie to: right or left, above
+/// or below.
+const LOOP_CORNERS: [(f64, f64); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
+
+/// Whether two level or upright pieces cross or lie on one line for more than a pixel.
+fn pieces_meet(a: (Point, Point), b: (Point, Point)) -> bool {
+    let span = |p: (Point, Point)| Area { left: p.0.x.min(p.1.x), top: p.0.y.min(p.1.y), right: p.0.x.max(p.1.x), bottom: p.0.y.max(p.1.y) };
+    let (first, second) = (span(a), span(b));
+    let level = |area: &Area| area.top == area.bottom;
+    if level(&first) == level(&second) {
+        // Along one line: they meet where they overlap on it.
+        let same_line = if level(&first) { first.top == second.top } else { first.left == second.left };
+        let shared = if level(&first) { first.right.min(second.right) - first.left.max(second.left) } else { first.bottom.min(second.bottom) - first.top.max(second.top) };
+        return same_line && shared > 1.0;
+    }
+    let (flat, upright) = if level(&first) { (first, second) } else { (second, first) };
+    flat.left < upright.left && upright.left < flat.right && upright.top < flat.top && flat.top < upright.bottom
+}
+
+/// Ours, not TALA's, which routes no connection from a card to itself (a UML state's
+/// self-transition): a loop out of one corner of the card and back into it. It leaves the
+/// card's side at the corner's height, runs out, around the corner and comes back onto the
+/// card's top or bottom; its label lies beside the piece furthest out, or beside the one at the
+/// side. The corners are tried bottom right, top right, bottom left, top left (new cards fill a
+/// diagram from the top, so below a card is more often free and in sight), and the loop takes the
+/// one where it covers least: a card it would run through counts most, then a card or a label
+/// its label would lie on, then each line it crosses or lies on, then a line over its label. A
+/// loop out of a corner that has one already lies around it, further out. The routes laid before
+/// do not change.
+fn self_loops(
+    cards: &[Node],
+    loops: &[(usize, Option<labels::LabelSize>)],
+    routes: &[Vec<Point>],
+    places: &[Option<Point>],
+    sizes: &[Option<labels::LabelSize>],
+) -> Vec<(Vec<Point>, Option<Point>)> {
+    let pieces: Vec<(Point, Point)> = routes.iter().flat_map(|route| route.windows(2).map(|p| (p[0], p[1]))).collect();
+    let mut labels_placed: Vec<Area> = places.iter().zip(sizes).filter_map(|(place, size)| Some(Area::of_label((*place)?, (*size)?))).collect();
+    let mut drawn_pieces: Vec<(Point, Point)> = Vec::new();
+    let mut at_corner: Vec<(usize, usize)> = Vec::new();
+    let mut answer = Vec::with_capacity(loops.len());
+    for (card, size) in loops {
+        let node = &cards[*card];
+        let mut best: Option<(f64, usize, Vec<Point>, Option<Point>)> = None;
+        for (corner, (sx, sy)) in LOOP_CORNERS.iter().enumerate() {
+            let k = at_corner.iter().filter(|taken| **taken == (*card, corner)).count() as f64;
+            let reach = LOOP_REACH + k * LOOP_STEP;
+            let foot_up = (LOOP_FOOT + k * LOOP_STEP).min(node.height / 2.0);
+            let foot_across = (LOOP_FOOT + k * LOOP_STEP).min(node.width / 2.0);
+            let cx = if *sx > 0.0 { node.top_left.x + node.width } else { node.top_left.x };
+            let cy = if *sy > 0.0 { node.top_left.y + node.height } else { node.top_left.y };
+            let route = vec![
+                Point { x: cx, y: cy - sy * foot_up },
+                Point { x: cx + sx * reach, y: cy - sy * foot_up },
+                Point { x: cx + sx * reach, y: cy + sy * reach },
+                Point { x: cx - sx * foot_across, y: cy + sy * reach },
+                Point { x: cx - sx * foot_across, y: cy },
+            ];
+            let own: Vec<(Point, Point)> = route.windows(2).map(|p| (p[0], p[1])).collect();
+            let mut cost = 0.0;
+            cost += 1000.0 * own.iter().filter(|(a, b)| cards.iter().any(|other| through(other, *a, *b))).count() as f64;
+            cost += 10.0 * own.iter().map(|mine| pieces.iter().chain(&drawn_pieces).filter(|other| pieces_meet(*mine, **other)).count()).sum::<usize>() as f64;
+            // Its label: beside the piece furthest out, else beside the one at the side.
+            let mut place = None;
+            if let Some(size) = size {
+                let out = route[2];
+                let outer_mid = (route[2].x + route[3].x) / 2.0;
+                let beside_top = Point { x: outer_mid - size.width / 2.0, y: if *sy < 0.0 { out.y - LABEL_OFF_LINE - size.height } else { out.y + LABEL_OFF_LINE } };
+                let side_mid = (route[1].y + route[2].y) / 2.0;
+                let beside_side = Point { x: if *sx > 0.0 { out.x + LABEL_OFF_LINE } else { out.x - LABEL_OFF_LINE - size.width }, y: side_mid - size.height / 2.0 };
+                let price = |at: Point| {
+                    let area = Area::of_label(at, *size);
+                    100.0 * cards.iter().filter(|other| area.overlaps(&Area::of_card(other), CROSSED_SLACK)).count() as f64
+                        + 100.0 * labels_placed.iter().filter(|other| area.overlaps(other, CROSSED_SLACK)).count() as f64
+                        + pieces.iter().chain(&drawn_pieces).filter(|(a, b)| area.crossed_by(*a, *b, CROSSED_SLACK)).count() as f64
+                };
+                let (first, second) = (price(beside_top), price(beside_side));
+                let (at, price) = if second < first { (beside_side, second) } else { (beside_top, first) };
+                cost += price;
+                place = Some(at);
+            }
+            if best.as_ref().is_none_or(|(least, ..)| cost < *least) {
+                best = Some((cost, corner, route, place));
+            }
+        }
+        let (_, corner, route, place) = best.expect("four corners are tried");
+        at_corner.push((*card, corner));
+        drawn_pieces.extend(route.windows(2).map(|p| (p[0], p[1])));
+        if let (Some(at), Some(size)) = (place, size) {
+            labels_placed.push(Area::of_label(at, *size));
+        }
+        answer.push((route, place));
+    }
+    answer
+}
+
 /// "How do the connectors run?"
 #[derive(Deserialize)]
 pub struct RouteRequest {
@@ -748,8 +850,8 @@ pub struct RouteRequest {
 #[derive(Serialize, Debug, PartialEq)]
 pub struct RouteResponse {
     /// Per connection, in the order of the request: the points its connector runs through, from
-    /// the border of its first card to the border of its second. Empty for a connection from a
-    /// card to itself.
+    /// the border of its first card to the border of its second. A connection from a card to itself
+    /// loops out of a corner of the card and back into it.
     pub routes: Vec<Vec<Position>>,
     /// Per connection: the top-left corner of its label's box, for a connection with a label.
     pub labels: Vec<Option<Position>>,
@@ -792,22 +894,25 @@ pub fn route(request: &RouteRequest) -> Result<RouteResponse, String> {
             }
         }
     }
-    // The router gets the connections between two different cards; the answer keeps the order
-    // and the number of the request.
+    // The router gets the connections between two different cards, the loops from a card to
+    // itself are laid after them; the answer keeps the order and the number of the request.
     let mut edges = Vec::new();
     let mut sizes = Vec::new();
-    let mut edge_of: Vec<Option<usize>> = Vec::with_capacity(request.connections.len());
+    let mut loops = Vec::new();
+    let mut edge_of: Vec<Result<usize, usize>> = Vec::with_capacity(request.connections.len());
     for connection in &request.connections {
         let (from, to) = (index(&connection.from)?, index(&connection.to)?);
+        let size = connection.label.and_then(|label| {
+            let usable = label.width.is_finite() && label.height.is_finite() && label.width > 0.0 && label.height > 0.0;
+            usable.then_some(labels::LabelSize { width: label.width, height: label.height })
+        });
         if from == to {
-            edge_of.push(None);
+            edge_of.push(Err(loops.len()));
+            loops.push((from, size));
         } else {
-            edge_of.push(Some(edges.len()));
+            edge_of.push(Ok(edges.len()));
             edges.push(Edge::plain(from, to));
-            sizes.push(connection.label.and_then(|label| {
-                let usable = label.width.is_finite() && label.height.is_finite() && label.width > 0.0 && label.height > 0.0;
-                usable.then_some(labels::LabelSize { width: label.width, height: label.height })
-            }));
+            sizes.push(size);
         }
     }
     let graph = Graph { slanted_lines: false, ..Graph::new(nodes, edges) };
@@ -822,16 +927,21 @@ pub fn route(request: &RouteRequest) -> Result<RouteResponse, String> {
     follow_lines(&separated, &kept, &sizes, &mut places);
     clear_labels(&graph.nodes, &kept, &sizes, &mut places);
     make_room(&graph.nodes, &graph.edges, &mut kept, &sizes, &mut places);
+    let looped = self_loops(&graph.nodes, &loops, &kept, &places, &sizes);
+    let position = |p: &Point| Position { x: p.x, y: p.y };
     let routes = edge_of
         .iter()
         .map(|edge| match edge {
-            Some(edge) => kept[*edge].iter().map(|p| Position { x: p.x, y: p.y }).collect(),
-            None => Vec::new(),
+            Ok(edge) => kept[*edge].iter().map(position).collect(),
+            Err(at) => looped[*at].0.iter().map(position).collect(),
         })
         .collect();
     let labels = edge_of
         .iter()
-        .map(|edge| edge.and_then(|edge| places[edge]).map(|place| Position { x: place.x, y: place.y }))
+        .map(|edge| match edge {
+            Ok(edge) => places[*edge].as_ref().map(position),
+            Err(at) => looped[*at].1.as_ref().map(position),
+        })
         .collect();
     Ok(RouteResponse { routes, labels })
 }
