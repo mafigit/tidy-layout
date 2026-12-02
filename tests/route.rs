@@ -127,16 +127,95 @@ fn routes_come_back_in_the_order_of_the_connections() {
     assert_eq!(points(&answer.routes[1]), [(220.0, 60.0), (600.0, 60.0)]);
 }
 
+/// Whether a point lies on the border of the card at `x`, `y` (220 by 120).
+fn on_border_of(point: (f64, f64), x: f64, y: f64) -> bool {
+    let (dx, dy) = (point.0 - x, point.1 - y);
+    ((dx == 0.0 || dx == 220.0) && (0.0..=120.0).contains(&dy)) || ((dy == 0.0 || dy == 120.0) && (0.0..=220.0).contains(&dx))
+}
+
+/// A loop from a card back to it: it starts and ends on the card's border, at two different
+/// places, runs outside it and through no card, in upright and level pieces.
+fn assert_loop(route: &[(f64, f64)], card: (f64, f64), cards: &[(f64, f64)]) {
+    assert!(route.len() >= 4, "a loop needs bends: {route:?}");
+    assert!(on_border_of(route[0], card.0, card.1), "{route:?} does not start on its card");
+    assert!(on_border_of(route[route.len() - 1], card.0, card.1), "{route:?} does not end on its card");
+    assert_ne!(route[0], route[route.len() - 1], "{route:?} ends where it starts");
+    assert!(!is_slanted(route), "{route:?} has a slanted piece");
+    for piece in route.windows(2) {
+        for other in cards {
+            assert!(!runs_inside(piece[0], piece[1], other.0, other.1), "{route:?} runs through the card at {other:?}");
+        }
+    }
+}
+
 #[test]
-fn a_connection_from_a_card_to_itself_gets_no_route() {
+fn a_connection_from_a_card_to_itself_loops_out_of_it_and_back() {
     let answer = route(&request(json!({
         "cards": [card("a", 0.0, 0.0), card("b", 600.0, 0.0)],
         "connections": [{ "from": "a", "to": "a" }, { "from": "a", "to": "b" }],
     })))
     .unwrap();
-    assert!(answer.routes[0].is_empty());
-    assert_eq!(answer.routes[1].len(), 2);
+    assert_loop(&points(&answer.routes[0]), (0.0, 0.0), &[(0.0, 0.0), (600.0, 0.0)]);
+    // The other connector is laid as before, as if the loop were not there.
+    assert_eq!(points(&answer.routes[1]), [(220.0, 60.0), (600.0, 60.0)]);
     assert_eq!(answer.labels, [None, None]);
+}
+
+#[test]
+fn a_loop_keeps_out_of_the_cards_around_its_card() {
+    // Cards close by at three corners: the loop goes out of the free one, the top left.
+    let cards = [(300.0, 300.0), (540.0, 160.0), (540.0, 440.0), (60.0, 440.0)];
+    let answer = route(&request(json!({
+        "cards": cards.iter().enumerate().map(|(n, p)| card(&n.to_string(), p.0, p.1)).collect::<Vec<_>>(),
+        "connections": [{ "from": "0", "to": "0" }],
+    })))
+    .unwrap();
+    let route = points(&answer.routes[0]);
+    assert_loop(&route, cards[0], &cards);
+    assert!(route.iter().any(|p| p.0 < 300.0) && route.iter().any(|p| p.1 < 300.0), "{route:?}");
+}
+
+#[test]
+fn two_loops_on_one_card_lie_one_around_the_other() {
+    let answer = route(&request(json!({
+        "cards": [card("a", 0.0, 0.0)],
+        "connections": [{ "from": "a", "to": "a" }, { "from": "a", "to": "a" }],
+    })))
+    .unwrap();
+    assert_loop(&points(&answer.routes[0]), (0.0, 0.0), &[(0.0, 0.0)]);
+    assert_loop(&points(&answer.routes[1]), (0.0, 0.0), &[(0.0, 0.0)]);
+    assert!(shared_lines(&answer).is_empty(), "{:?}", shared_lines(&answer));
+}
+
+#[test]
+fn a_loop_with_a_label_has_its_label_beside_it_clear_of_the_cards() {
+    let answer = route(&request(json!({
+        "cards": [card("a", 0.0, 200.0), card("b", 600.0, 200.0)],
+        "connections": [
+            { "from": "a", "to": "a", "label": { "width": 90, "height": 22 } },
+            { "from": "a", "to": "b", "label": { "width": 90, "height": 22 } },
+        ],
+    })))
+    .unwrap();
+    let route = points(&answer.routes[0]);
+    let label = answer.labels[0].expect("a place for the label");
+    let (x, y) = (label.x, label.y);
+    for (cx, cy) in [(0.0, 200.0), (600.0, 200.0)] {
+        let apart = x + 90.0 <= cx || x >= cx + 220.0 || y + 22.0 <= cy || y >= cy + 120.0;
+        assert!(apart, "the label at {label:?} lies on the card at ({cx}, {cy})");
+    }
+    let span = |piece: &[(f64, f64)]| (piece[0].0.min(piece[1].0), piece[0].0.max(piece[1].0), piece[0].1.min(piece[1].1), piece[0].1.max(piece[1].1));
+    // Beside the loop: within 16 of one of its pieces, and crossed by none.
+    let near = route.windows(2).any(|piece| {
+        let (left, right, top, bottom) = span(piece);
+        x <= right + 16.0 && x + 90.0 >= left - 16.0 && y <= bottom + 16.0 && y + 22.0 >= top - 16.0
+    });
+    assert!(near, "the label at {label:?} is far from its loop {route:?}");
+    let crossed = route.windows(2).any(|piece| {
+        let (left, right, top, bottom) = span(piece);
+        left < x + 89.0 && right > x + 1.0 && top < y + 21.0 && bottom > y + 1.0
+    });
+    assert!(!crossed, "the loop {route:?} runs over its label at {label:?}");
 }
 
 #[test]
