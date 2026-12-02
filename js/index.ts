@@ -91,7 +91,7 @@ export interface LayoutEngine {
   snap(request: SnapRequest): SnapPlace
   /**
    * Routes around the cards and places for the labels, for every connection in the order of the
-   * request. A connection from a card to itself gets an empty route and no label place.
+   * request. A connection from a card to itself loops out of a corner of the card and back.
    */
   route(request: RouteRequest): Routes
   /**
