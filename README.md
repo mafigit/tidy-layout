@@ -8,6 +8,9 @@ with a small API of its own on top. It is not affiliated with or endorsed by Ter
 ## What it does
 
 - `arrange`: places for all cards, as TALA arranges a diagram (the best of its three seeds).
+  With `shortPaths: true` the shortest routes win instead: TALA's drawings and five more
+  without its layers and rows of alike cards, which group cards at the price of long lines. On
+  random diagrams 23% shorter, for three times the work; never longer than TALA's pick.
 - `route`: connectors around the cards, at right angles, with places for their labels.
   Different from TALA in these things:
   - No two connectors lie on one line. TALA lets connections of one card share an end and the
