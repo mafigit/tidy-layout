@@ -16,7 +16,7 @@ use crate::gaps::normalize_gaps;
 use crate::graph::{Graph, Point};
 use crate::node_placement::PlaceError;
 use crate::pack::pack;
-use crate::place::{cleanup, normalize, pad, place_with_trees, prescale};
+use crate::place::{Shapes, cleanup, normalize, pad, place_shaped, prescale};
 use crate::routing::coordinator::route_stages;
 use crate::routing::labels::{LabelSize, Placed};
 use crate::routing::router::RouteError;
@@ -44,10 +44,15 @@ pub enum LayoutError {
 
 /// TALA's pipeline for one seed. A connection has a label where its `min_width` is more than 0.
 pub fn layout(given: &Graph, seed: i64) -> Result<Drawing, LayoutError> {
+    layout_shaped(given, seed, Shapes::TALA)
+}
+
+/// [`layout`], with the placement looking only for the shapes asked for.
+pub fn layout_shaped(given: &Graph, seed: i64, shapes: Shapes) -> Result<Drawing, LayoutError> {
     let mut whole = given.clone();
     prescale(&mut whole);
     let found = find_trees(&whole);
-    let mut placed = place_with_trees(&mut whole, &found, seed).map_err(LayoutError::Place)?;
+    let mut placed = place_shaped(&mut whole, &found, seed, shapes).map_err(LayoutError::Place)?;
     swap(&mut placed);
     transpose_all(&mut placed);
     align(&mut placed);

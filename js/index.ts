@@ -67,6 +67,12 @@ export interface ArrangeRequest {
   /** Every card on the diagram, where it is now. Cards may overlap: they are being moved. */
   cards: Card[]
   connections: Connection[]
+  /**
+   * Short connections before anything else: of TALA's drawings and five more laid out without
+   * its layers and rows of alike cards, the one with the shortest routes. Some three times the
+   * work. Off by default: TALA's pick.
+   */
+  shortPaths?: boolean
 }
 
 export interface ArrangedCard {
@@ -82,7 +88,7 @@ export interface ArrangedCard {
 export interface ArrangeResponse {
   /** Every card, in the order of the request. */
   cards: ArrangedCard[]
-  /** The seed of TALA's pipeline the places come from: 1, 2 or 3. */
+  /** The seed of TALA's pipeline the places come from: 1, 2 or 3; with `shortPaths` up to 5. */
   seed: number
 }
 

@@ -277,10 +277,30 @@ fn combine(graph: &mut Graph, groups: &[Vec<usize>]) {
 /// cluster is placed as one card, its vessel, and its cards get their places in it at the end.
 /// Gives the diagram as TALA has it then.
 pub fn place_with_trees(whole: &mut Graph, found: &Found, seed: i64) -> Result<Placed, PlaceError> {
+    place_shaped(whole, found, seed, Shapes::TALA)
+}
+
+/// Which of TALA's shapes the placement may give a diagram. Ours: TALA always looks for both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shapes {
+    /// Groups that flow one way through three or more levels are laid out in layers.
+    pub hierarchies: bool,
+    /// Cards that are alike are put in a row or a column and placed as one card.
+    pub clusters: bool,
+}
+
+impl Shapes {
+    pub const TALA: Shapes = Shapes { hierarchies: true, clusters: true };
+    /// Every card placed on its own, near the cards it is connected to.
+    pub const NONE: Shapes = Shapes { hierarchies: false, clusters: false };
+}
+
+/// [`place_with_trees`], looking only for the shapes asked for.
+pub fn place_shaped(whole: &mut Graph, found: &Found, seed: i64, shapes: Shapes) -> Result<Placed, PlaceError> {
     let core = without_trees(whole, found);
-    let levels = find_hierarchies(&core);
+    let levels = if shapes.hierarchies { find_hierarchies(&core) } else { vec![None; core.nodes.len()] };
     let layered = place_hierarchies(&core, &levels, seed);
-    let mut clusters = find_clusters(&core, &levels, whole.nodes.len(), seed);
+    let mut clusters = if shapes.clusters { find_clusters(&core, &levels, whole.nodes.len(), seed) } else { Vec::new() };
     let (vesseled, from) = with_vessels(&core, &clusters);
     // The card of the whole diagram for each card node placement works on. A vessel is none of
     // them: it gets a number no card has.
