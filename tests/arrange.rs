@@ -305,3 +305,67 @@ fn a_card_with_no_connection_to_the_rest_does_not_hold_them_apart() {
         cards.rotate_right(1);
     }
 }
+
+/// The length of all routes `route` lays for an answer.
+fn routed_length(answer: &ArrangeResponse, value: &Value) -> f64 {
+    let placed: Vec<Value> = answer.cards.iter().map(|c| json!({ "id": c.id, "x": c.x, "y": c.y, "width": c.width, "height": c.height })).collect();
+    let request: RouteRequest = serde_json::from_value(json!({ "cards": placed, "connections": value["connections"] })).unwrap();
+    let routes = route(&request).unwrap().routes;
+    routes.iter().flat_map(|points| points.windows(2).map(|w| (w[1].x - w[0].x).abs() + (w[1].y - w[0].y).abs())).sum()
+}
+
+/// A hub with six leaves under a short hierarchy: TALA lays it out in levels, the leaves in one
+/// row under the hub, with long lines out to the ends of the row.
+fn hub_under_levels() -> Value {
+    let mut connections = vec![json!({ "from": "0", "to": "1" }), json!({ "from": "0", "to": "2" }), json!({ "from": "1", "to": "3" }), json!({ "from": "2", "to": "3" })];
+    connections.extend((4..10).map(|leaf| json!({ "from": "3", "to": leaf.to_string() })));
+    json!({ "cards": (0..10).map(|i| card(&i.to_string(), 0.0, 0.0)).collect::<Vec<_>>(), "connections": connections })
+}
+
+fn with_short_paths(mut value: Value) -> Value {
+    value["shortPaths"] = json!(true);
+    value
+}
+
+#[test]
+fn short_paths_put_the_leaves_around_the_hub_not_in_a_row() {
+    let tala = routed_length(&arranged(hub_under_levels()), &hub_under_levels());
+    let short = routed_length(&arranged(with_short_paths(hub_under_levels())), &hub_under_levels());
+    assert_eq!(tala, 2640.0);
+    assert!(short <= 0.75 * tala, "{short} against TALA's {tala}");
+}
+
+/// With short paths the routes are never longer than TALA's own pick: its drawings are among
+/// those the shortest is taken from. Every two cards still keep the gap.
+#[test]
+fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
+    let mut random = Random(20261209);
+    let (mut tala_total, mut short_total) = (0.0, 0.0);
+    for diagram in 0..60 {
+        let count = 3 + random.below(10) as usize;
+        let cards: Vec<Value> = (0..count).map(|i| card(&format!("c{i}"), 300.0 * (i % 4) as f64, 200.0 * (i / 4) as f64)).collect();
+        let mut connections = Vec::new();
+        for card in 1..count {
+            let parent = random.below(card as u64);
+            let label = (random.below(2) == 0).then(|| json!({ "width": 40 + random.below(150), "height": 22 }));
+            connections.push(json!({ "from": format!("c{parent}"), "to": format!("c{card}"), "label": label }));
+        }
+        for _ in 0..random.below(count as u64) {
+            let (from, to) = (random.below(count as u64), random.below(count as u64));
+            connections.push(json!({ "from": format!("c{from}"), "to": format!("c{to}") }));
+        }
+        let value = json!({ "cards": cards, "connections": connections });
+        let tala = routed_length(&arranged(value.clone()), &value);
+        let answer = arranged(with_short_paths(value.clone()));
+        let short = routed_length(&answer, &value);
+        assert!(short <= tala, "diagram {diagram}: {short} against TALA's {tala}");
+        for (i, first) in answer.cards.iter().enumerate() {
+            for second in &answer.cards[i + 1..] {
+                assert!(gap(first, second) >= CARD_GAP, "diagram {diagram}: {} and {} are {} apart", first.id, second.id, gap(first, second));
+            }
+        }
+        (tala_total, short_total) = (tala_total + tala, short_total + short);
+    }
+    // 85,098 against 99,751 on 2026-12-09.
+    assert!(short_total <= 0.9 * tala_total, "{short_total} against TALA's {tala_total}");
+}
