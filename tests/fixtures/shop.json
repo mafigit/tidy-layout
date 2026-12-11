@@ -1,0 +1,364 @@
+{
+ "cards": [
+  {
+   "id": "customer",
+   "x": 40,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "support-agent",
+   "x": 380,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "finance-analyst",
+   "x": 720,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "marketing-manager",
+   "x": 1060,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "warehouse-worker",
+   "x": 1400,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "recommendations",
+   "x": 1740,
+   "y": 40,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "web-shop",
+   "x": 40,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "support-desk",
+   "x": 380,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "analytics",
+   "x": 720,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "warehouse",
+   "x": 1060,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "customer-accounts",
+   "x": 1400,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "order-management",
+   "x": 1740,
+   "y": 330,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "payments",
+   "x": 40,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "inventory",
+   "x": 380,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "notifications",
+   "x": 720,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "ad-network",
+   "x": 1060,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "sign-in-provider",
+   "x": 1400,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "tax-service",
+   "x": 1740,
+   "y": 620,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "card-processor",
+   "x": 40,
+   "y": 910,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "shipping-carrier",
+   "x": 380,
+   "y": 910,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "e-mail-provider",
+   "x": 720,
+   "y": 910,
+   "width": 220,
+   "height": 120
+  },
+  {
+   "id": "sms-gateway",
+   "x": 1060,
+   "y": 910,
+   "width": 220,
+   "height": 120
+  }
+ ],
+ "connections": [
+  {
+   "from": "customer",
+   "to": "support-desk",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "support-agent",
+   "to": "support-desk",
+   "label": {
+    "width": 144,
+    "height": 22
+   }
+  },
+  {
+   "from": "warehouse-worker",
+   "to": "warehouse",
+   "label": {
+    "width": 191,
+    "height": 22
+   }
+  },
+  {
+   "from": "marketing-manager",
+   "to": "analytics",
+   "label": {
+    "width": 177,
+    "height": 22
+   }
+  },
+  {
+   "from": "finance-analyst",
+   "to": "analytics",
+   "label": {
+    "width": 158,
+    "height": 22
+   }
+  },
+  {
+   "from": "finance-analyst",
+   "to": "payments",
+   "label": {
+    "width": 158,
+    "height": 22
+   }
+  },
+  {
+   "from": "web-shop",
+   "to": "recommendations",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "web-shop",
+   "to": "inventory",
+   "label": {
+    "width": 111,
+    "height": 22
+   }
+  },
+  {
+   "from": "order-management",
+   "to": "inventory",
+   "label": {
+    "width": 125,
+    "height": 22
+   }
+  },
+  {
+   "from": "order-management",
+   "to": "warehouse",
+   "label": {
+    "width": 164,
+    "height": 22
+   }
+  },
+  {
+   "from": "order-management",
+   "to": "notifications",
+   "label": {
+    "width": 191,
+    "height": 22
+   }
+  },
+  {
+   "from": "order-management",
+   "to": "tax-service",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "order-management",
+   "to": "analytics",
+   "label": {
+    "width": 177,
+    "height": 22
+   }
+  },
+  {
+   "from": "payments",
+   "to": "card-processor",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "customer-accounts",
+   "to": "sign-in-provider",
+   "label": {
+    "width": 158,
+    "height": 22
+   }
+  },
+  {
+   "from": "notifications",
+   "to": "e-mail-provider",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "notifications",
+   "to": "sms-gateway",
+   "label": {
+    "width": 191,
+    "height": 22
+   }
+  },
+  {
+   "from": "warehouse",
+   "to": "shipping-carrier",
+   "label": {
+    "width": 144,
+    "height": 22
+   }
+  },
+  {
+   "from": "shipping-carrier",
+   "to": "order-management",
+   "label": {
+    "width": 184,
+    "height": 22
+   }
+  },
+  {
+   "from": "support-desk",
+   "to": "order-management",
+   "label": {
+    "width": 131,
+    "height": 22
+   }
+  },
+  {
+   "from": "support-desk",
+   "to": "customer-accounts",
+   "label": {
+    "width": 151,
+    "height": 22
+   }
+  },
+  {
+   "from": "analytics",
+   "to": "ad-network",
+   "label": {
+    "width": 144,
+    "height": 22
+   }
+  },
+  {
+   "from": "recommendations",
+   "to": "order-management",
+   "label": {
+    "width": 158,
+    "height": 22
+   }
+  },
+  {
+   "from": "customer",
+   "to": "web-shop",
+   "label": null
+  },
+  {
+   "from": "web-shop",
+   "to": "customer-accounts",
+   "label": null
+  },
+  {
+   "from": "web-shop",
+   "to": "order-management",
+   "label": null
+  },
+  {
+   "from": "web-shop",
+   "to": "payments",
+   "label": null
+  }
+ ]
+}

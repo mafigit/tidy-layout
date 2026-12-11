@@ -335,13 +335,11 @@ fn short_paths_put_the_leaves_around_the_hub_not_in_a_row() {
     assert!(short <= 0.75 * tala, "{short} against TALA's {tala}");
 }
 
-/// With short paths the routes are never longer than TALA's own pick: its drawings are among
-/// those the shortest is taken from. Every two cards still keep the gap.
-#[test]
-fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
+/// 60 random diagrams: a tree, half its connections with a label, and some more connections.
+fn random_trees() -> Vec<Value> {
     let mut random = Random(20261209);
-    let (mut tala_total, mut short_total) = (0.0, 0.0);
-    for diagram in 0..60 {
+    let mut diagrams = Vec::new();
+    for _ in 0..60 {
         let count = 3 + random.below(10) as usize;
         let cards: Vec<Value> = (0..count).map(|i| card(&format!("c{i}"), 300.0 * (i % 4) as f64, 200.0 * (i / 4) as f64)).collect();
         let mut connections = Vec::new();
@@ -354,7 +352,17 @@ fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
             let (from, to) = (random.below(count as u64), random.below(count as u64));
             connections.push(json!({ "from": format!("c{from}"), "to": format!("c{to}") }));
         }
-        let value = json!({ "cards": cards, "connections": connections });
+        diagrams.push(json!({ "cards": cards, "connections": connections }));
+    }
+    diagrams
+}
+
+/// With short paths the routes are never longer than TALA's own pick: its drawings are among
+/// those the shortest is taken from. Every two cards still keep the gap.
+#[test]
+fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
+    let (mut tala_total, mut short_total) = (0.0, 0.0);
+    for (diagram, value) in random_trees().into_iter().enumerate() {
         let tala = routed_length(&arranged(value.clone()), &value);
         let answer = arranged(with_short_paths(value.clone()));
         let short = routed_length(&answer, &value);
@@ -368,4 +376,36 @@ fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
     }
     // 85,098 against 99,751 on 2026-12-09.
     assert!(short_total <= 0.9 * tala_total, "{short_total} against TALA's {tala_total}");
+}
+
+/// A landscape of 22 cards and 27 connections, five of them people: a shop's context diagram
+/// as the editor sends it (`tests/fixtures/shop.json`).
+fn shop() -> Value {
+    serde_json::from_str(include_str!("fixtures/shop.json")).unwrap()
+}
+
+/// TALA's drawing is finished one card at a time: a card moves to a free place where its own
+/// connections are shorter, straighter or more symmetric. TALA's pick alone, pushed together,
+/// was 6,858 long on 2026-12-11.
+#[test]
+fn a_card_moves_closer_to_the_cards_it_is_connected_to() {
+    let length = routed_length(&arranged(shop()), &shop());
+    assert!(length <= 0.95 * 6858.0, "{length} against TALA's 6858");
+}
+
+/// So on the random diagrams the routes are shorter than those of TALA's pick were (99,751 on
+/// 2026-12-09), and no two cards come closer than the gap.
+#[test]
+fn on_random_diagrams_the_routes_are_shorter_than_tala_s_pick() {
+    let mut total = 0.0;
+    for (diagram, value) in random_trees().into_iter().enumerate() {
+        let answer = arranged(value.clone());
+        for (i, first) in answer.cards.iter().enumerate() {
+            for second in &answer.cards[i + 1..] {
+                assert!(gap(first, second) >= CARD_GAP, "diagram {diagram}: {} and {} are {} apart", first.id, second.id, gap(first, second));
+            }
+        }
+        total += routed_length(&answer, &value);
+    }
+    assert!(total <= 0.97 * 99_751.0, "{total} against TALA's 99,751");
 }
