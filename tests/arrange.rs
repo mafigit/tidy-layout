@@ -327,12 +327,15 @@ fn with_short_paths(mut value: Value) -> Value {
     value
 }
 
+/// Short paths put the leaves around the hub: TALA's pick alone was 2,640 long. Since a
+/// finished drawing moves card by card ([`a_card_moves_closer_to_the_cards_it_is_connected_to`]),
+/// TALA's pick does so too, and short paths are no longer.
 #[test]
-fn short_paths_put_the_leaves_around_the_hub_not_in_a_row() {
+fn the_leaves_end_up_around_the_hub_not_in_a_row() {
     let tala = routed_length(&arranged(hub_under_levels()), &hub_under_levels());
     let short = routed_length(&arranged(with_short_paths(hub_under_levels())), &hub_under_levels());
-    assert_eq!(tala, 2640.0);
-    assert!(short <= 0.75 * tala, "{short} against TALA's {tala}");
+    assert!(tala <= 0.75 * 2640.0, "{tala} against TALA's 2640");
+    assert!(short <= tala, "{short} against {tala}");
 }
 
 /// 60 random diagrams: a tree, half its connections with a label, and some more connections.
@@ -374,8 +377,9 @@ fn on_random_diagrams_short_paths_are_never_longer_than_tala_s() {
         }
         (tala_total, short_total) = (tala_total + tala, short_total + short);
     }
-    // 85,098 against 99,751 on 2026-12-09.
-    assert!(short_total <= 0.9 * tala_total, "{short_total} against TALA's {tala_total}");
+    // 85,098 against 99,751 on 2026-12-09; both finished card by card, 80,927 against 88,220 on
+    // 2026-12-11: TALA's pick gained more.
+    assert!(short_total <= 0.95 * tala_total, "{short_total} against TALA's {tala_total}");
 }
 
 /// A landscape of 22 cards and 27 connections, five of them people: a shop's context diagram
