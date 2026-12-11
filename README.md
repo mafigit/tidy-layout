@@ -11,6 +11,11 @@ with a small API of its own on top. It is not affiliated with or endorsed by Ter
   With `shortPaths: true` the shortest routes win instead: TALA's drawings and five more
   without its layers and rows of alike cards, which group cards at the price of long lines. On
   random diagrams 23% shorter, for three times the work; never longer than TALA's pick.
+  Either drawing is then finished card by card: each card makes the move of TALA's optimizer
+  once more, to a cheaper free place near the cards it is connected to (by the length of its
+  connections, less TALA's reward for symmetry), and the cards are pushed together again. The
+  finished drawing is kept where its routes read better. On random trees TALA's pick became
+  12% shorter.
 - `route`: connectors around the cards, at right angles, with places for their labels.
   Different from TALA in these things:
   - No two connectors lie on one line. TALA lets connections of one card share an end and the
@@ -42,6 +47,12 @@ Needs Rust with the `wasm32-unknown-unknown` target (see `rust-toolchain.toml`).
 - `bin/build` compiles the engine into `pkg/tidy_layout.wasm`.
 - `bin/build test` runs the Rust tests first.
 - `pnpm install && pnpm test` also tests the JavaScript wrapper (needs Node and pnpm).
+- `cargo run --release --example detours <request.json> [short|as-is] [file.svg]` measures how an
+  arranged diagram reads: the length of its routes, how far they go out of their way, their
+  crossings, bends and straight lines, and draws it. `as-is` routes the cards where they are;
+  `detours random <count> [short]` sums over random diagrams. `tests/fixtures/shop.json` is a
+  landscape of 22 cards; `examples/data/shop-people-row.json` the same with its people in one
+  row on top.
 
 ## Licence
 

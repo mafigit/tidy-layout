@@ -619,3 +619,25 @@ inputs.
 - **Tunnels.** Two connected cards that face each other get direct lines between their borders,
   one per connection while 40 px each fit. A tunnel end that falls on an existing port turns that
   port into a tunnel end: it no longer connects along its row and column.
+
+## The prices stay TALA's (tried 2026-12-11)
+
+TALA prices a bend and a crossing by the number of connections times the longest one: on a
+landscape of 22 cards and 27 connections one crossing costs as much as some 2,000 of length.
+With its people in one row on top (`examples/data/shop-people-row.json`), two of its routes go
+around the whole diagram, 3,960 long where 860 would do. Capping the prices in the editor's
+`route` (`examples/detours.rs`, `as-is`):
+
+| Cap (bend, crossing) | Length | Crossings |
+|---|---|---|
+| TALA's | 15,578 | 9 |
+| 300, 400 | 15,964 | 9 |
+| 200, 300 | 14,067 | 18 |
+| 150, 250 | 12,722 | 14 |
+| 100, 200 | 12,427 | 17 |
+
+The loops get shorter but stay loops, and the crossings double: the lanes between cards 60
+apart are full (one route per 40), so no price makes room for a straight way down. On 300
+random arranged diagrams a cap of 300 and 400 gave 3% less length and 3% more crossings. The
+long ways come from where the cards stand, so `arrange` moves cards instead (`finish` in
+`src/api.rs`).

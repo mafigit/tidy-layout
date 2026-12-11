@@ -1197,7 +1197,7 @@ fn arranged_boxes(drawing: &Drawing, sizes: &[Node]) -> Result<Vec<Node>, String
 /// them. On 304 diagrams the routes were 23% shorter, for three times the work; 10 seeds gave
 /// 27% for six times, 20 gave 30% for twelve. Leaving out the reward for symmetry gave nothing.
 ///
-/// The drawing picked is finished card by card ([`finish`], ours): on 60 random trees that made
+/// The drawing picked is finished card by card (`finish`, ours): on 60 random trees that made
 /// TALA's pick 12% shorter (2026-12-11). With short paths, TALA's pick, finished too, is kept
 /// where its routes are then shorter.
 pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
