@@ -453,7 +453,8 @@ fn separate_lines(cards: &[Node], edges: &[Edge], routes: &mut [Vec<Point>]) {
 /// the ends beside it share the room up to it. An end moves with the first piece of its line,
 /// sideways, and its label with it. A move that takes its line through a card, onto another line,
 /// under another label or back past its next bend is not made: that end then stays too, and the
-/// others are spread around it.
+/// others are spread around it. A side too short to keep them `END_FROM_CORNER` from its
+/// corners keeps its ends where they are.
 fn spread_ends(cards: &[Node], edges: &[Edge], routes: &mut [Vec<Point>], sizes: &[Option<labels::LabelSize>], places: &[Option<Point>]) {
     let labels: Vec<(usize, Area)> = (0..places.len()).filter_map(|label| Some((label, Area::of_label(places[label]?, sizes[label]?)))).collect();
     routes.iter_mut().for_each(tidy);
@@ -489,7 +490,9 @@ fn spread_ends(cards: &[Node], edges: &[Edge], routes: &mut [Vec<Point>], sizes:
                     }
                 }
             }
-            if ends.len() < 2 {
+            // A side too short to keep the ends `END_FROM_CORNER` from its corners (a small card,
+            // such as the part of a port a line is routed to) has no room to spread them on.
+            if ends.len() < 2 || length < 2.0 * END_FROM_CORNER {
                 continue;
             }
             ends.sort_by(|p, q| across(point_of(routes, *p), upright).total_cmp(&across(point_of(routes, *q), upright)).then(p.cmp(q)));

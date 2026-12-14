@@ -789,3 +789,23 @@ fn the_ends_of_lines_stay_on_the_side_of_a_narrow_card() {
     assert_eq!(starts, vec![(375.0, 120.0), (365.0, 120.0)]);
     assert_eq!(shared_lines(&answer), Vec::<String>::new());
 }
+
+/// A side too short to keep two ends 8 from its corners (a card 11 wide) leaves them where the
+/// route put them: the engine answers, and each line still starts on the side of its card.
+#[test]
+fn a_side_too_short_to_spread_on_keeps_its_ends() {
+    let answer = route(&request(json!({
+        "cards": [
+            { "id": "a", "x": 355.0, "y": 0.0, "width": 11, "height": 22 },
+            card("b", 1000.0, 220.0),
+            card("c", 900.0, 620.0),
+        ],
+        "connections": [{ "from": "a", "to": "b" }, { "from": "a", "to": "c" }],
+    })))
+    .unwrap();
+    for route in &answer.routes {
+        let (x, y) = (route[0].x, route[0].y);
+        let on_a = (355.0..=366.0).contains(&x) && (0.0..=22.0).contains(&y) && (x == 355.0 || x == 366.0 || y == 0.0 || y == 22.0);
+        assert!(on_a, "a line starts at ({x}, {y}), not on the side of a");
+    }
+}
