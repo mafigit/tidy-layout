@@ -35,5 +35,5 @@ pub mod sizeless;
 pub mod swap;
 mod tree_layout;
 pub mod trees;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "wasm-exports"))]
 mod wasm;

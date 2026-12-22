@@ -9,6 +9,13 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["wasm-exports"]
+# The functions the WebAssembly module offers to JavaScript (src/wasm.rs): `alloc`, `dealloc`,
+# `snap`, `route` and `arrange`, by those names. A crate that links the engine into a module of its
+# own calls `api` and switches them off, as they would be exported from that module too.
+wasm-exports = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

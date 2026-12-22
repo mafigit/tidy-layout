@@ -37,7 +37,9 @@ Not ported: containers, labels of cards, connections from a card to itself.
 
 ## Use
 
-- Rust: the crate `tidy-layout` (`src/api.rs` holds the three calls).
+- Rust: the crate `tidy-layout` (`src/api.rs` holds the three calls). Compiled to WebAssembly it
+  exports `alloc`, `dealloc` and the calls by name (`src/wasm.rs`, the feature `wasm-exports`, on by
+  default); a crate that links it into a module of its own takes it with `default-features = false`.
 - JavaScript: `js/index.ts` loads the `.wasm` file and offers the same three calls.
 
 ## Build and test
