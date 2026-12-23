@@ -51,6 +51,36 @@ pub fn euclidean_distance(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
     }
 }
 
+/// The box around some points. Ours: what lies outside of it touches none of the lines between
+/// them, so most of a large diagram need not be asked. Around no points it is nowhere.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Extent {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Extent {
+    pub(crate) fn of(points: &[Point]) -> Extent {
+        let nowhere = Extent { left: f64::INFINITY, top: f64::INFINITY, right: f64::NEG_INFINITY, bottom: f64::NEG_INFINITY };
+        points.iter().fold(nowhere, |extent, point| extent.with(Extent { left: point.x, top: point.y, right: point.x, bottom: point.y }))
+    }
+
+    pub(crate) fn with(self, other: Extent) -> Extent {
+        Extent { left: self.left.min(other.left), top: self.top.min(other.top), right: self.right.max(other.right), bottom: self.bottom.max(other.bottom) }
+    }
+
+    pub(crate) fn grown(self, by: f64) -> Extent {
+        Extent { left: self.left - by, top: self.top - by, right: self.right + by, bottom: self.bottom + by }
+    }
+
+    /// Whether the two overlap or touch.
+    pub(crate) fn meets(self, other: Extent) -> bool {
+        self.left <= other.right && other.left <= self.right && self.top <= other.bottom && other.top <= self.bottom
+    }
+}
+
 /// TALA `intersects` (`internal/routing/geometry.go`): two segments cross, touch, or lie on one
 /// line and overlap or touch there.
 pub fn segments_intersect(first_start: Point, first_end: Point, second_start: Point, second_end: Point) -> bool {

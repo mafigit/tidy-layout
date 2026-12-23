@@ -11,7 +11,7 @@
 
 use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
-use crate::routing::geometry::{Orientation, euclidean_distance, segments_intersect};
+use crate::routing::geometry::{Extent, Orientation, euclidean_distance, segments_intersect};
 use crate::routing::router::Costs;
 use crate::routing::tuning::{
     AXIS_ALIGNMENT_TOLERANCE, CROSSING_COST_WEIGHT, LOWER_JITTER_THRESHOLD, MIN_STRAIGHT_EDGE_ANGLE,
@@ -288,8 +288,15 @@ pub fn straight_line_costs(graph: &Graph, routes: &[Vec<Point>], edge: usize) ->
 /// TALA `tryStraightEdgeFallback`: a connection gets a straight line when that is cheaper than
 /// its route. A slanted line counts four times its length, so it wins only over a long detour.
 pub fn straighten_one(graph: &Graph, routes: &mut [Vec<Point>], edge: usize) {
-    let others = others_of(graph, routes, edge);
+    let all: Vec<usize> = (0..routes.len()).filter(|other| *other != edge).collect();
+    straighten_among(graph, routes, edge, &all);
+}
+
+/// [`straighten_one`] among these other connections, which are all that have a say.
+fn straighten_among(graph: &Graph, routes: &mut [Vec<Point>], edge: usize, others: &[usize]) {
     count(Work::RoutesAsked, others.len());
+    let others: Vec<Routed> =
+        others.iter().map(|other| Routed { from: graph.edges[*other].from, to: graph.edges[*other].to, points: &routes[*other] }).collect();
     let wire = graph.edges[edge];
     let Some((from_port, to_port, mut line_cost)) =
         route_line(graph, Costs::of(graph).non_center_port, wire.from, wire.to, &others)
@@ -313,11 +320,20 @@ pub fn straighten_one(graph: &Graph, routes: &mut [Vec<Point>], edge: usize) {
 /// A tree connection keeps its route, and so does a connection of a card of a cluster and a
 /// connection from a card of a hierarchy (TALA `isStraightEdgeFallbackCandidate`).
 pub fn straighten(graph: &Graph, routes: &mut [Vec<Point>]) {
+    let mut extents: Vec<Extent> = routes.iter().map(|route| Extent::of(route)).collect();
     for edge in 0..graph.edges.len() {
         let wire = graph.edges[edge];
         let clustered = graph.cluster_of(wire.from).is_some() || graph.cluster_of(wire.to).is_some();
         if !clustered && !graph.is_tree_edge(edge) && graph.level(wire.from).is_none() {
-            straighten_one(graph, routes, edge);
+            // A straight line runs from card to card. So what uses a port of the two, crosses the
+            // line or the route it could replace, or lies on them, comes into the box around the
+            // cards and the route; a pixel more than that, for what is rounded.
+            let cards = [wire.from, wire.to].map(|card| &graph.nodes[card]);
+            let corners = cards.map(|card| [card.top_left, Point { x: card.right(), y: card.bottom() }]);
+            let here = Extent::of(&corners.concat()).with(extents[edge]).grown(1.0);
+            let others: Vec<usize> = (0..routes.len()).filter(|other| *other != edge && extents[*other].meets(here)).collect();
+            straighten_among(graph, routes, edge, &others);
+            extents[edge] = Extent::of(&routes[edge]);
         }
     }
 }
