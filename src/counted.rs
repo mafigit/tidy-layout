@@ -10,6 +10,8 @@
 pub(crate) enum Work {
     /// What a search for a route notes about a point: written before it, or wiped after it.
     Notes,
+    /// A card asked whether it is near a point, or in the way of a line to the edge of the diagram.
+    CardsAsked,
 }
 
 #[cfg(test)]
@@ -62,5 +64,13 @@ mod tests {
     fn a_search_notes_something_about_the_points_it_reaches_not_about_every_point_of_the_diagram() {
         let (small, large) = (for_each_line(Work::Notes, 8, 8), for_each_line(Work::Notes, 16, 16));
         assert!(large < small * 1.5, "{small} for each line, and {large} in a diagram four times as large");
+    }
+
+    #[test]
+    fn a_point_beside_the_cards_is_held_against_those_around_it_or_in_line_with_it_not_against_all() {
+        // Of a line to the edge of the diagram a row or a column of cards may be in the way, and
+        // those are twice as long here.
+        let (small, large) = (for_each_line(Work::CardsAsked, 8, 8), for_each_line(Work::CardsAsked, 16, 16));
+        assert!(large < small * 2.5, "{small} for each line, and {large} in a diagram four times as large");
     }
 }

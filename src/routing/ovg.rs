@@ -16,6 +16,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
+use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
 use crate::routing::geometry::{Orientation, euclidean_distance};
 use crate::routing::tuning::{
@@ -307,7 +308,7 @@ impl Ovg {
 /// TALA `pointNearGraphNode`: within 20 of a card of the group that is routed. Cards of other
 /// groups that are only in the way are not asked.
 fn point_near(graph: &Graph, point: Point) -> bool {
-    graph.nodes[graph.nearby..].iter().any(|node| node.is_point_near(point))
+    graph.nodes[graph.nearby..].iter().inspect(|_| count(Work::CardsAsked, 1)).any(|node| node.is_point_near(point))
 }
 
 /// TALA `tightBoundingBox`.
@@ -700,6 +701,7 @@ fn add_port_connections_at_boundaries(ovg: &mut Ovg, graph: &Graph, tl: Point, b
                     ];
                     for point in boundary {
                         let blocked = (0..graph.nodes.len()).any(|rectangle| {
+                            count(Work::CardsAsked, 1);
                             ovg.passes_through_allowing_ports(graph, rectangle, p, point, side)
                         });
                         if blocked {
