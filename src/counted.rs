@@ -21,6 +21,8 @@ pub(crate) enum Work {
     LabelNeighbours,
     /// A label looked at for whether something lies on it, to make room for it.
     LabelsLookedAt,
+    /// A card held against a place another card could get.
+    PlacesTried,
 }
 
 #[cfg(test)]
@@ -38,7 +40,7 @@ pub(crate) fn count(_work: Work, _amount: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{Card, Connection, LabelSize, RouteRequest, route};
+    use crate::api::{Card, Connection, LabelSize, Position, RouteRequest, SnapRequest, route, snap};
 
     /// Cards in rows and columns, each connected to the one to its right, every third to the one
     /// below it, and every fourth connection with a label.
@@ -67,6 +69,26 @@ mod tests {
         let counted = COUNTS.with_borrow(|counts| counts[work as usize]);
         assert!(counted > 0, "nothing was counted: the test says nothing");
         counted as f64 / request.connections.len() as f64
+    }
+
+    /// How much of it takes a card of the middle of such a grid held over another, two columns and
+    /// two rows on: there is room for it nowhere but where it came from.
+    fn for_a_card_held(work: Work, columns: usize, rows: usize) -> usize {
+        COUNTS.replace([0; 8]);
+        let RouteRequest { cards, connections } = grid(columns, rows);
+        let middle = &cards[rows / 2 * columns + columns / 2];
+        let (moving, wanted) = (middle.id.clone(), Position { x: middle.x + 640.0, y: middle.y + 480.0 });
+        let place = snap(&SnapRequest { cards, connections, moving, wanted, cell_size: Some(20.0) }).unwrap();
+        assert!(place.ring > 40, "{place:?}");
+        let counted = COUNTS.with_borrow(|counts| counts[work as usize]);
+        assert!(counted > 0, "nothing was counted: the test says nothing");
+        counted
+    }
+
+    #[test]
+    fn a_place_a_card_could_get_is_held_against_the_cards_around_it_not_against_all() {
+        let (small, large) = (for_a_card_held(Work::PlacesTried, 12, 12), for_a_card_held(Work::PlacesTried, 24, 24));
+        assert!((large as f64) < small as f64 * 1.5, "{small} cards asked, and {large} in a diagram four times as large");
     }
 
     #[test]

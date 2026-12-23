@@ -13,6 +13,7 @@
 //!
 //! `minimizingSelf` is on when the optimizer moves a card, off when the editor asks for a place.
 
+use crate::counted::{Work, count};
 use crate::graph::{Graph, Point};
 use crate::placementcost::{edge_length, symmetry::node_symmetry};
 use crate::policy::MAX_SEARCH_RINGS;
@@ -47,6 +48,7 @@ pub fn does_overlap(graph: &Graph, moving: usize, point: Point) -> bool {
         if index == moving {
             return false;
         }
+        count(Work::PlacesTried, 1);
         let delta = graph.gap_between(moving, index, point);
         point.x < other.top_left.x + other.width + delta
             && right + delta > other.top_left.x

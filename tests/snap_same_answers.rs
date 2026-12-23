@@ -218,6 +218,57 @@ fn so_it_does_with_cards_given_twice() {
     assert!(seen.steps == 6_000 && seen.pushed_away > 5_000, "{seen:?}");
 }
 
+/// As many rows of cards as columns, with less room between them than a card needs, each connected to the
+/// next: one taken up finds room only where it came from, however far off it is held.
+fn dense(side: usize, (width, height): (u32, u32), change: impl Fn(&mut Value)) -> SnapRequest {
+    let id = |at: usize| format!("c{at}");
+    let count = side * side;
+    let place = |at: usize| ((at % side) as u32 * (width + 100), (at / side) as u32 * (height + 100));
+    let cards: Vec<Value> =
+        (0..count).map(|at| json!({ "id": id(at), "x": place(at).0, "y": place(at).1, "width": width, "height": height })).collect();
+    let connections: Vec<Value> = (1..count).map(|at| json!({ "from": id(at - 1), "to": id(at), "label": { "width": at % 7 * 20, "height": 18 } })).collect();
+    let moving = id(count / 2);
+    let mut request = json!({ "cards": cards, "connections": connections, "moving": moving, "wanted": { "x": 0, "y": 0 }, "cellSize": 20 });
+    change(&mut request);
+    serde_json::from_value(request).unwrap()
+}
+
+/// Holds the card at places all around where it came from, further and further off; how far the
+/// furthest of the places it gets is, in rings, and how often there is none.
+fn held_around(mut request: SnapRequest, about: &str) -> (u32, usize) {
+    let mut random = GoRand::new(7);
+    let home = request.cards.iter().find(|card| card.id == request.moving).map(|card| (card.x, card.y)).unwrap();
+    let (mut furthest, mut none) = (0, 0);
+    for step in 0..24 {
+        let off = 150.0 * f64::from(step);
+        request.wanted.x = home.0 + off * (random.float64() * 2.0 - 1.0);
+        request.wanted.y = home.1 + off * (random.float64() * 2.0 - 1.0);
+        match same(&request, &mut Seen::default(), &format!("{about}, step {step}")) {
+            Ok(place) => furthest = furthest.max(place.ring),
+            Err(_) => none += 1,
+        }
+    }
+    (furthest, none)
+}
+
+#[test]
+fn so_it_does_far_from_the_only_room_there_is_and_where_there_is_none() {
+    let (furthest, none) = held_around(dense(7, (900, 700), |_| ()), "dense");
+    assert!(furthest > 60 && none > 0, "{furthest} rings at most, {none} times none");
+}
+
+#[test]
+fn so_it_does_with_a_label_or_a_card_as_wide_as_the_diagram_and_with_cards_far_off() {
+    let label = |r: &mut Value| r["connections"][60]["label"] = json!({ "width": 1e7, "height": 30 });
+    held_around(dense(11, (220, 120), label), "a label");
+    let wide = |r: &mut Value| (r["cards"][3]["width"], r["cards"][3]["y"]) = (json!(1e9), json!(-900));
+    held_around(dense(11, (220, 120), wide), "a card");
+    let moving = |r: &mut Value| (r["cards"][60]["width"], r["cards"][60]["height"]) = (json!(1e6), json!(1e6));
+    held_around(dense(11, (220, 120), moving), "the card that is held");
+    let far = |r: &mut Value| (r["cards"][5]["x"], r["cards"][9]["y"]) = (json!(1e300), json!(-1e18));
+    held_around(dense(11, (220, 120), far), "cards far off");
+}
+
 fn card(id: &str, x: f64, y: f64) -> Value {
     json!({ "id": id, "x": x, "y": y, "width": 220, "height": 120 })
 }
