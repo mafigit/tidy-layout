@@ -16,6 +16,7 @@
 //! with the smallest range that overlap each other form a batch; (3) the batch is spread evenly
 //! over the range and locked; (4) repeat until every piece is locked.
 
+use crate::counted::{Work, count};
 use crate::graph::{Arrangement, Graph, Point};
 use crate::routing::line::crosses;
 use crate::routing::tuning::{SEGMENT_SPACING_BUFFER, UNBOUNDED_SEGMENT_MOVE};
@@ -335,6 +336,7 @@ pub fn balance(graph: &Graph, routes: &mut [Vec<Point>]) {
                     continue;
                 }
                 let piece_ends = ends(routes, *piece);
+                count(Work::WallsAsked, locked_now.len());
                 let (mut floor, mut ceil) = bounds(piece_ends, &locked_now);
                 if floor == f64::NEG_INFINITY {
                     floor = axis.across(piece_ends.0) - UNBOUNDED_SEGMENT_MOVE;

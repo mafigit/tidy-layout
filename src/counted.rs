@@ -12,6 +12,9 @@ pub(crate) enum Work {
     Notes,
     /// A card asked whether it is near a point, or in the way of a line to the edge of the diagram.
     CardsAsked,
+    /// Something that keeps its place, a side of a card or a piece of a line, held against a piece
+    /// that is still to be moved to the middle of its room.
+    WallsAsked,
 }
 
 #[cfg(test)]
@@ -72,5 +75,11 @@ mod tests {
         // those are twice as long here.
         let (small, large) = (for_each_line(Work::CardsAsked, 8, 8), for_each_line(Work::CardsAsked, 16, 16));
         assert!(large < small * 2.5, "{small} for each line, and {large} in a diagram four times as large");
+    }
+
+    #[test]
+    fn the_room_of_a_piece_is_held_against_every_wall_once_not_again_for_each_piece_that_got_its_place() {
+        let (small, large) = (for_each_line(Work::WallsAsked, 8, 8), for_each_line(Work::WallsAsked, 16, 16));
+        assert!(large < small * 5.0, "{small} for each line, and {large} in a diagram four times as large");
     }
 }
