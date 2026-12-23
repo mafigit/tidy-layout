@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
 use crate::policy::LABEL_PADDING;
-use crate::routing::geometry::{Orientation, euclidean_distance, segments_intersect};
+use crate::routing::geometry::{Extent, Orientation, euclidean_distance, segments_intersect};
 use crate::routing::line::side;
 use crate::routing::ovg::Coord;
 
@@ -391,9 +391,18 @@ fn best_place(
     size: LabelSize,
     placed: &[Rect],
     shared: &[Rect],
+    extents: &[Extent],
 ) -> Option<(Placed, Rect)> {
     let route = &routes[edge];
-    let cards: Vec<Rect> = graph.nodes.iter().map(Rect::of).collect();
+    // A label stands on its route or right beside it, so only what comes that near can touch it:
+    // its size, the padding and some more. Its corner is rounded as a number of 32 bits
+    // ([`chop`]), which far out moves it by more than a pixel.
+    let out = route.iter().fold(0.0_f64, |out, point| out.max(point.x.abs()).max(point.y.abs()));
+    let here = extents[edge].grown(size.width + size.height + 64.0 + out * f64::from(f32::EPSILON));
+    let corners = |node: &Node| [node.top_left, Point { x: node.right(), y: node.bottom() }];
+    let cards: Vec<Rect> = graph.nodes.iter().filter(|node| Extent::of(&corners(node)).meets(here)).map(Rect::of).collect();
+    let around: Vec<usize> = (0..routes.len()).filter(|other| extents[*other].meets(here)).collect();
+    let everywhere: Vec<usize> = (0..routes.len()).collect();
     let mut best: Option<(Placed, Rect)> = None;
     let mut best_score = f64::INFINITY;
 
@@ -408,7 +417,10 @@ fn best_place(
         let top_left = label_top_left(route, position, percentage, size);
         let label = Rect { top_left, width: size.width, height: size.height };
         let area = size.width * size.height;
-        count(Work::LabelNeighbours, cards.len() + routes.len());
+        // Beside a piece without a length it has no place, and TALA's sums then say of any piece
+        // of a route whether the label touches it.
+        let nearby = if top_left.x.is_finite() && top_left.y.is_finite() { &around } else { &everywhere };
+        count(Work::LabelNeighbours, cards.len() + nearby.len());
 
         // Cards: every card closer than the padding counts once with the label's whole area, and
         // again with the area it really covers.
@@ -428,9 +440,9 @@ fn best_place(
         // label on its own line does not count that line. The routes of the other cards of the
         // cluster the connection comes from (or goes to) count twice.
         let pieces_touched = |delta: f64| {
-            routes
+            nearby
                 .iter()
-                .enumerate()
+                .map(|other| (*other, &routes[*other]))
                 .filter(|(other, _)| !(position.is_on_edge() && *other == edge))
                 .chain(doubled.iter().map(|other| (*other, &routes[*other])))
                 .flat_map(|(_, points)| points.windows(2))
@@ -507,11 +519,12 @@ pub fn place_labels(graph: &Graph, routes: &[Vec<Point>], sizes: &[Option<LabelS
     order.sort_by(|a, b| {
         (routes[*a].len() == 2).cmp(&(routes[*b].len() == 2)).then(lengths[*a].total_cmp(&lengths[*b]))
     });
+    let extents: Vec<Extent> = routes.iter().map(|route| Extent::of(route)).collect();
     let mut placed_boxes: Vec<Rect> = Vec::new();
     let mut places = vec![None; routes.len()];
     for edge in order {
         let size = sizes[edge].expect("only connections with a label are in the order");
-        if let Some((place, label)) = best_place(graph, routes, edge, size, &placed_boxes, &shared) {
+        if let Some((place, label)) = best_place(graph, routes, edge, size, &placed_boxes, &shared, &extents) {
             placed_boxes.push(label);
             places[edge] = Some(place);
         }
