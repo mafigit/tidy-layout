@@ -307,8 +307,44 @@ impl Ovg {
 
 /// TALA `pointNearGraphNode`: within 20 of a card of the group that is routed. Cards of other
 /// groups that are only in the way are not asked.
-fn point_near(graph: &Graph, point: Point) -> bool {
-    graph.nodes[graph.nearby..].iter().inspect(|_| count(Work::CardsAsked, 1)).any(|node| node.is_point_near(point))
+///
+/// The cards are filed by the squares of a grid they reach into with their 20, so that a point
+/// asks only those of its own square.
+struct Near<'a> {
+    graph: &'a Graph,
+    step: f64,
+    squares: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl<'a> Near<'a> {
+    fn new(graph: &'a Graph) -> Self {
+        let (tl, br) = bounding_box(&graph.nodes);
+        // About a card and its gap, and never more than some four squares each way for every card
+        // of a row of a square diagram: a card as wide as the world is filed in a few hundred.
+        let step = ((br.x - tl.x).max(br.y - tl.y) / (4.0 * (graph.nodes.len() as f64).sqrt())).max(256.0);
+        let mut near = Near { graph, step, squares: HashMap::new() };
+        for card in graph.nearby..graph.nodes.len() {
+            let node = &graph.nodes[card];
+            let first = near.square(Point { x: node.top_left.x - MIN_ROUTE_NODE_CLEARANCE, y: node.top_left.y - MIN_ROUTE_NODE_CLEARANCE });
+            let last = near.square(Point { x: node.right() + MIN_ROUTE_NODE_CLEARANCE, y: node.bottom() + MIN_ROUTE_NODE_CLEARANCE });
+            for x in first.0..=last.0 {
+                for y in first.1..=last.1 {
+                    near.squares.entry((x, y)).or_default().push(card);
+                }
+            }
+        }
+        near
+    }
+
+    fn square(&self, point: Point) -> (i64, i64) {
+        ((point.x / self.step).floor() as i64, (point.y / self.step).floor() as i64)
+    }
+
+    fn is_near(&self, point: Point) -> bool {
+        let cards = self.squares.get(&self.square(point)).map_or(&[][..], Vec::as_slice);
+        count(Work::CardsAsked, cards.len());
+        cards.iter().any(|card| self.graph.nodes[*card].is_point_near(point))
+    }
 }
 
 /// TALA `tightBoundingBox`.
@@ -556,7 +592,7 @@ pub(crate) fn add_intersections(ovg: &mut Ovg, graph: &Graph, mut xs: Vec<f64>, 
 /// TALA `addEdgesNodes`: for every connection, points around its two cards and halfway between
 /// them.
 fn add_edge_points(ovg: &mut Ovg, graph: &Graph) {
-    let index = PortIndex::new(ovg, graph);
+    let (index, cards) = (PortIndex::new(ovg, graph), Near::new(graph));
     for edge in &graph.edges {
         if edge.from == edge.to {
             continue;
@@ -570,7 +606,7 @@ fn add_edge_points(ovg: &mut Ovg, graph: &Graph) {
         let mut fill = perimeter_points(ovg, graph, edge.from, edge.to);
         fill.extend(halfway_points(ovg, graph, edge.from, edge.to));
         for point in fill {
-            if point_near(graph, point) {
+            if cards.is_near(point) {
                 continue;
             }
             if index.sees_ports(ovg, graph, point, 1) {
@@ -681,6 +717,9 @@ fn layers() -> impl Iterator<Item = f64> {
 /// TALA `addPortConnectionNodesAtBoundaries`: every port gets points outside all cards, straight
 /// above, below, left and right of it, where no card is in the way.
 fn add_port_connections_at_boundaries(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
+    let cards = Near::new(graph);
+    // The cards a column or a row runs through: no other is in the way of a line along it.
+    let (mut in_column, mut in_row): (HashMap<Coord, Vec<usize>>, HashMap<Coord, Vec<usize>>) = Default::default();
     for layer in layers() {
         for card in 0..graph.nodes.len() {
             let ports = ovg.ports[card].clone();
@@ -699,15 +738,22 @@ fn add_port_connections_at_boundaries(ovg: &mut Ovg, graph: &Graph, tl: Point, b
                         Point { x: tl.x - layer, y: p.y },
                         Point { x: br.x + layer, y: p.y },
                     ];
+                    let column = in_column.entry(Coord::of(p.x)).or_insert_with(|| {
+                        (0..graph.nodes.len()).filter(|card| (graph.nodes[*card].top_left.x..=graph.nodes[*card].right()).contains(&p.x)).collect()
+                    });
+                    let row = in_row.entry(Coord::of(p.y)).or_insert_with(|| {
+                        (0..graph.nodes.len()).filter(|card| (graph.nodes[*card].top_left.y..=graph.nodes[*card].bottom()).contains(&p.y)).collect()
+                    });
                     for point in boundary {
-                        let blocked = (0..graph.nodes.len()).any(|rectangle| {
+                        let in_line = if point.x == p.x { &column } else { &row };
+                        let blocked = in_line.iter().any(|card| {
                             count(Work::CardsAsked, 1);
-                            ovg.passes_through_allowing_ports(graph, rectangle, p, point, side)
+                            ovg.passes_through_allowing_ports(graph, *card, p, point, side)
                         });
                         if blocked {
                             continue;
                         }
-                        if !point_near(graph, point) {
+                        if !cards.is_near(point) {
                             ovg.add_point(point);
                             added = true;
                         }
@@ -797,6 +843,7 @@ pub(crate) fn points_box(ovg: &Ovg) -> (Point, Point) {
 /// on the outline are ports, and the next step adds the same points for every port: there
 /// the step is left out. A hierarchy's own graph has other points on its outline.)
 pub(crate) fn add_boundary_layers(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
+    let cards = Near::new(graph);
     for layer in layers() {
         for id in ovg.nodes.clone() {
             let at = ovg.point(id);
@@ -815,7 +862,7 @@ pub(crate) fn add_boundary_layers(ovg: &mut Ovg, graph: &Graph, tl: Point, br: P
             if at.x == br.x {
                 out = Some(Point { x: at.x + layer, y: at.y });
             }
-            if let Some(point) = out.filter(|point| !point_near(graph, *point)) {
+            if let Some(point) = out.filter(|point| !cards.is_near(*point)) {
                 ovg.add_point(point);
             }
         }
@@ -824,6 +871,7 @@ pub(crate) fn add_boundary_layers(ovg: &mut Ovg, graph: &Graph, tl: Point, br: P
 
 /// TALA `addCornerNodes`.
 pub(crate) fn add_corners(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
+    let cards = Near::new(graph);
     for layer in layers() {
         let corners = [
             Point { x: tl.x - layer, y: tl.y - layer },
@@ -832,7 +880,7 @@ pub(crate) fn add_corners(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
             Point { x: tl.x - layer, y: br.y + layer },
         ];
         for point in corners {
-            if !point_near(graph, point) {
+            if !cards.is_near(point) {
                 ovg.add_point(point);
             }
         }
@@ -1014,5 +1062,47 @@ fn flag_points_near_ports(ovg: &mut Ovg, graph: &Graph) {
                 queue.extend(aligned(ovg, current));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gorand::GoRand;
+
+    #[test]
+    fn a_point_is_near_a_card_when_it_is_near_any_of_them_wherever_and_however_large_they_are() {
+        let (mut near, mut clear) = (0, 0);
+        for seed in 0..300 {
+            let mut random = GoRand::new(seed);
+            let mut from_to = |from: f64, to: f64| from + (random.float64() * (to - from)).round();
+            let world = [300.0, 3000.0, 1e5, 1e9][seed as usize % 4];
+            let out = [0.0, -2e6, 1e9][seed as usize % 3];
+            let largest = if seed % 5 == 0 { world } else { 400.0 };
+            let nodes: Vec<Node> = (0..1 + seed as usize % 40)
+                .map(|_| Node { top_left: Point { x: out + from_to(-world, world), y: out + from_to(-world, world) }, width: from_to(1.0, largest), height: from_to(1.0, largest) })
+                .collect();
+            let nearby = if seed % 7 == 0 { nodes.len() / 2 } else { 0 };
+            let graph = Graph { nearby, ..Graph::new(nodes, Vec::new()) };
+            let index = Near::new(&graph);
+            // Anywhere, and on every edge of what counts as near, and just off it.
+            let mut points: Vec<Point> = (0..60).map(|_| Point { x: out + from_to(-world, world), y: out + from_to(-world, world) }).collect();
+            for node in &graph.nodes {
+                for off in [-MIN_ROUTE_NODE_CLEARANCE - 1.0, -MIN_ROUTE_NODE_CLEARANCE, 0.0] {
+                    points.extend([
+                        Point { x: node.top_left.x + off, y: node.top_left.y + off },
+                        Point { x: node.right() - off, y: node.bottom() - off },
+                        Point { x: node.right() - off, y: node.top_left.y },
+                        Point { x: node.top_left.x, y: node.bottom() - off },
+                    ]);
+                }
+            }
+            for point in points {
+                let any = graph.nodes[graph.nearby..].iter().any(|node| node.is_point_near(point));
+                assert_eq!(index.is_near(point), any, "seed {seed}, {point:?}");
+                *(if any { &mut near } else { &mut clear }) += 1;
+            }
+        }
+        assert!(near > 5_000 && clear > 5_000, "{near} near, {clear} clear");
     }
 }
