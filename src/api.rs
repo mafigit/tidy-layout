@@ -5,6 +5,7 @@
 //! What the editor asks the engine, as JSON. This file is ours, not a port: it decides how the
 //! ported pieces are used.
 
+use crate::counted::{Work, count};
 use crate::gorand::GoRand;
 use crate::graph::{Edge, Graph, Node, Point, compute_cell_size};
 use crate::optimizer::median_point;
@@ -613,6 +614,7 @@ fn on_one_line(first: &[Point], second: &[Point]) -> bool {
 
 /// Which labels lie under a line, on a card or on another label.
 fn labels_in_the_way(cards: &[Node], routes: &[Vec<Point>], sizes: &[Option<labels::LabelSize>], places: &[Option<Point>]) -> Vec<bool> {
+    count(Work::LabelsLookedAt, places.len());
     let areas: Vec<Option<Area>> = (0..places.len()).map(|label| Some(Area::of_label(places[label]?, sizes[label]?))).collect();
     areas
         .iter()
