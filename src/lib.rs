@@ -11,6 +11,7 @@ pub mod balance;
 pub mod cluster_stage;
 pub mod clusters;
 pub mod compaction;
+mod counted;
 pub mod dejitter;
 pub mod equidistance;
 pub mod gaps;

@@ -1,0 +1,66 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Work counted, not timed: for the tests that say how the work of laying lines grows with the
+//! diagram. Outside of tests counting is nothing at all.
+
+/// What is counted.
+#[derive(Clone, Copy)]
+pub(crate) enum Work {
+    /// What a search for a route notes about a point: written before it, or wiped after it.
+    Notes,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// One count for each kind of work.
+    static COUNTS: std::cell::RefCell<[usize; 8]> = std::cell::RefCell::default();
+}
+
+#[inline(always)]
+pub(crate) fn count(_work: Work, _amount: usize) {
+    #[cfg(test)]
+    COUNTS.with_borrow_mut(|counts| counts[_work as usize] += _amount);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Card, Connection, LabelSize, RouteRequest, route};
+
+    /// Cards in rows and columns, each connected to the one to its right, every third to the one
+    /// below it, and every fourth connection with a label.
+    fn grid(columns: usize, rows: usize) -> RouteRequest {
+        let id = |column: usize, row: usize| format!("{column}-{row}");
+        let mut request = RouteRequest { cards: Vec::new(), connections: Vec::new() };
+        for (row, column) in (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column))) {
+            request.cards.push(Card { id: id(column, row), x: column as f64 * 320.0, y: row as f64 * 240.0, width: 200.0, height: 110.0 });
+            let below = (row * columns + column).is_multiple_of(3);
+            for (column_to, row_to) in [(column + 1, row), (column, row + 1)] {
+                if column_to == columns || row_to == rows || (row_to > row && !below) {
+                    continue;
+                }
+                let label = request.connections.len().is_multiple_of(4).then_some(LabelSize { width: 50.0, height: 18.0 });
+                request.connections.push(Connection { from: id(column, row), to: id(column_to, row_to), label });
+            }
+        }
+        request
+    }
+
+    /// How much of it laying the lines of such a grid takes, for each connection.
+    fn for_each_line(work: Work, columns: usize, rows: usize) -> f64 {
+        COUNTS.replace([0; 8]);
+        let request = grid(columns, rows);
+        route(&request).unwrap();
+        let counted = COUNTS.with_borrow(|counts| counts[work as usize]);
+        assert!(counted > 0, "nothing was counted: the test says nothing");
+        counted as f64 / request.connections.len() as f64
+    }
+
+    #[test]
+    fn a_search_notes_something_about_the_points_it_reaches_not_about_every_point_of_the_diagram() {
+        let (small, large) = (for_each_line(Work::Notes, 8, 8), for_each_line(Work::Notes, 16, 16));
+        assert!(large < small * 1.5, "{small} for each line, and {large} in a diagram four times as large");
+    }
+}

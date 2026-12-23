@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::counted::{Work, count};
 use crate::graph::{Arrangement, Graph, Node, Point};
 use crate::routing::geometry::{Orientation, euclidean_distance, is_diagonal};
 use crate::routing::line::{Routed, port_indices, ports, route_line};
@@ -741,10 +742,11 @@ impl<'a> Router<'a> {
             }
         }
 
-        let count = ovg.points.len();
-        let mut vertical_hops: Vec<Option<PointId>> = vec![None; count];
-        let mut horizontal_hops: Vec<Option<PointId>> = vec![None; count];
-        let mut reached: Vec<Option<Reached>> = vec![None; count];
+        let points = ovg.points.len();
+        count(Work::Notes, points);
+        let mut vertical_hops: Vec<Option<PointId>> = vec![None; points];
+        let mut horizontal_hops: Vec<Option<PointId>> = vec![None; points];
+        let mut reached: Vec<Option<Reached>> = vec![None; points];
         reached[source] = Some(Reached::new());
 
         let mut queue = Queue::default();
