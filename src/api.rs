@@ -19,6 +19,7 @@ use crate::routing::router::Costs;
 use crate::routing::tuning::AXIS_ALIGNMENT_TOLERANCE;
 use crate::score::{Score, best_seed, evaluate};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Deserialize)]
 pub struct Card {
@@ -90,10 +91,11 @@ pub struct SnapResponse {
 ///
 /// A connection from a card to itself has no say in any of this.
 pub fn snap(request: &SnapRequest) -> Result<SnapResponse, String> {
-    let index = |id: &str| {
-        request.cards.iter().position(|c| c.id == id).ok_or_else(|| format!("unknown card: {id}"))
-    };
     check_cards(&request.cards)?;
+    // Of a card given twice the first counts, so it is put in last.
+    let places: HashMap<&str, usize> =
+        request.cards.iter().enumerate().rev().map(|(index, card)| (card.id.as_str(), index)).collect();
+    let index = |id: &str| places.get(id).copied().ok_or_else(|| format!("unknown card: {id}"));
     if !request.wanted.x.is_finite() || !request.wanted.y.is_finite() {
         return Err("the wanted place must be finite".into());
     }
@@ -119,7 +121,13 @@ pub fn snap(request: &SnapRequest) -> Result<SnapResponse, String> {
         Some(_) => return Err("the cell size must be 1 or more".into()),
         None => compute_cell_size(&nodes),
     };
-    let graph = Graph { cell_size, ..Graph::new(nodes, edges) };
+    // Every place tried asks for the connections of the card, for each card around it.
+    let mut own_edges = vec![Vec::new(); nodes.len()];
+    for (index, edge) in edges.iter().enumerate() {
+        own_edges[edge.from].push(index);
+        own_edges[edge.to].push(index);
+    }
+    let graph = Graph { cell_size, own_edges, ..Graph::new(nodes, edges) };
 
     let wanted = Point { x: request.wanted.x, y: request.wanted.y };
     let on_grid = Point { x: round_to_cell(wanted.x, cell_size), y: round_to_cell(wanted.y, cell_size) };
