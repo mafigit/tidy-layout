@@ -453,6 +453,43 @@ pub struct Router<'a> {
     has_nearby_edge: HashSet<EdgeId>,
     overlapping_routes: HashMap<EdgeId, Vec<RouteId>>,
     route_directions: HashMap<RouteId, Directions>,
+    notes: Notes,
+}
+
+/// What a search notes about the points it reaches, by point. Kept from one search to the next,
+/// and only what one noted is wiped after it: a search reaches a few hundred points of a large
+/// diagram's hundred thousand.
+#[derive(Default)]
+struct Notes {
+    vertical_hops: Vec<Option<PointId>>,
+    horizontal_hops: Vec<Option<PointId>>,
+    reached: Vec<Option<Reached>>,
+    /// The points something is noted about.
+    noted: Vec<PointId>,
+}
+
+impl Notes {
+    fn about(points: usize) -> Self {
+        count(Work::Notes, points);
+        Notes { vertical_hops: vec![None; points], horizontal_hops: vec![None; points], reached: vec![None; points], noted: Vec::new() }
+    }
+
+    /// What is known about reaching this point: so far nothing better than never.
+    fn reach(&mut self, point: PointId) -> &mut Reached {
+        if self.reached[point].is_none() {
+            self.noted.push(point);
+        }
+        self.reached[point].get_or_insert_with(Reached::new)
+    }
+
+    fn wipe(&mut self) {
+        count(Work::Notes, self.noted.len());
+        for point in self.noted.drain(..) {
+            self.vertical_hops[point] = None;
+            self.horizontal_hops[point] = None;
+            self.reached[point] = None;
+        }
+    }
 }
 
 impl<'a> Router<'a> {
@@ -468,6 +505,7 @@ impl<'a> Router<'a> {
             has_nearby_edge: HashSet::new(),
             overlapping_routes: HashMap::new(),
             route_directions: HashMap::new(),
+            notes: Notes::default(),
         }
     }
 
@@ -636,6 +674,17 @@ impl<'a> Router<'a> {
     /// length plus prices for turning, crossing, running along other routes and unloved ports.
     /// Returns the route and its price.
     pub fn search(&mut self, edge_index: usize) -> Result<(Route, f64), RouteError> {
+        let mut notes = std::mem::take(&mut self.notes);
+        if notes.reached.len() != self.ovg.points.len() {
+            notes = Notes::about(self.ovg.points.len());
+        }
+        let found = self.search_with(&mut notes, edge_index);
+        notes.wipe();
+        self.notes = notes;
+        found
+    }
+
+    fn search_with(&mut self, notes: &mut Notes, edge_index: usize) -> Result<(Route, f64), RouteError> {
         let (graph, ovg, costs) = (self.graph, self.ovg, self.costs);
         let edge = graph.edges[edge_index];
         let (g_source, g_target) = (edge.from, edge.to);
@@ -742,12 +791,7 @@ impl<'a> Router<'a> {
             }
         }
 
-        let points = ovg.points.len();
-        count(Work::Notes, points);
-        let mut vertical_hops: Vec<Option<PointId>> = vec![None; points];
-        let mut horizontal_hops: Vec<Option<PointId>> = vec![None; points];
-        let mut reached: Vec<Option<Reached>> = vec![None; points];
-        reached[source] = Some(Reached::new());
+        notes.reach(source);
 
         let mut queue = Queue::default();
         // Each point can be reached twice, once along each axis. The column state goes first.
@@ -757,11 +801,11 @@ impl<'a> Router<'a> {
         while let Some(least) = queue.pop() {
             let (least_node, is_from_horizontal, least_distance) = (least.node, least.is_horizontal, least.priority);
             if least_node == target {
-                let nodes = self.best_route(g_source, g_target, source, target, &reached, &vertical_hops, &horizontal_hops);
+                let nodes = self.best_route(g_source, g_target, source, target, notes);
                 return Ok((Route::through(ovg, edge_index, nodes), least_distance));
             }
             let least_point = ovg.point(least_node);
-            let last_node = if is_from_horizontal { horizontal_hops[least_node] } else { vertical_hops[least_node] };
+            let last_node = if is_from_horizontal { notes.horizontal_hops[least_node] } else { notes.vertical_hops[least_node] };
 
             let occupied: Vec<RouteId> =
                 if least_node != source { self.routes_at(least_point).to_vec() } else { Vec::new() };
@@ -777,7 +821,7 @@ impl<'a> Router<'a> {
                 let adjacent_point = adjacent_node.point;
 
                 // An arrival that already costs as much as the best one on that axis cannot win.
-                if let Some(known) = &reached[adjacent] {
+                if let Some(known) = &notes.reached[adjacent] {
                     let best = if adjacent_point.y == least_point.y {
                         known.horizontal_distance
                     } else {
@@ -945,8 +989,7 @@ impl<'a> Router<'a> {
 
                 let maybe_new_distance = least_distance + next_distance;
                 let horizontal = adjacent_point.y == least_point.y;
-                let hops = if horizontal { &mut horizontal_hops } else { &mut vertical_hops };
-                let known = *reached[adjacent].get_or_insert_with(Reached::new);
+                let known = *notes.reach(adjacent);
                 let (known_distance, known_entry) = if horizontal {
                     (known.horizontal_distance, known.horizontal_entry)
                 } else {
@@ -963,7 +1006,7 @@ impl<'a> Router<'a> {
                             entry
                         }
                     };
-                    let state = reached[adjacent].as_mut().expect("just set");
+                    let state = notes.reach(adjacent);
                     if horizontal {
                         state.horizontal_entry = Some(entry);
                         state.horizontal_distance = maybe_new_distance;
@@ -971,6 +1014,7 @@ impl<'a> Router<'a> {
                         state.vertical_entry = Some(entry);
                         state.vertical_distance = maybe_new_distance;
                     }
+                    let hops = if horizontal { &mut notes.horizontal_hops } else { &mut notes.vertical_hops };
                     hops[adjacent] = Some(least_node);
                 }
             }
@@ -980,17 +1024,7 @@ impl<'a> Router<'a> {
 
     /// TALA `bestRoute`: walks back from the second card to the first, at every point along the
     /// cheaper of its two arrivals.
-    #[allow(clippy::too_many_arguments)]
-    fn best_route(
-        &self,
-        g_source: usize,
-        g_target: usize,
-        source: PointId,
-        target: PointId,
-        reached: &[Option<Reached>],
-        vertical_hops: &[Option<PointId>],
-        horizontal_hops: &[Option<PointId>],
-    ) -> Vec<PointId> {
+    fn best_route(&self, g_source: usize, g_target: usize, source: PointId, target: PointId, notes: &Notes) -> Vec<PointId> {
         let ovg = self.ovg;
         let turn_axes = ideal_turn_axes(&self.graph.nodes[g_source], &self.graph.nodes[g_target]);
         let mut sequence: Vec<PointId> = Vec::new();
@@ -1002,9 +1036,9 @@ impl<'a> Router<'a> {
                 break;
             }
             sequence.push(node);
-            let state = reached[node].expect("a point on the way back was reached");
+            let state = notes.reached[node].expect("a point on the way back was reached");
             let (vertical_distance, horizontal_distance) = (state.vertical_distance, state.horizontal_distance);
-            let (mut next, is_horizontal) = match (vertical_hops[node], horizontal_hops[node]) {
+            let (mut next, is_horizontal) = match (notes.vertical_hops[node], notes.horizontal_hops[node]) {
                 (Some(vertical), Some(horizontal)) => {
                     if vertical_distance < horizontal_distance { (Some(vertical), false) } else { (Some(horizontal), true) }
                 }
@@ -1025,11 +1059,11 @@ impl<'a> Router<'a> {
                     let mut alternative_distance = 0.0;
                     if is_horizontal && clearly_more(horizontal_distance + turn, vertical_distance) {
                         alternative_distance = vertical_distance;
-                        alternative = vertical_hops[node];
+                        alternative = notes.vertical_hops[node];
                     }
                     if !is_horizontal && clearly_more(vertical_distance + turn, horizontal_distance) {
                         alternative_distance = horizontal_distance;
-                        alternative = horizontal_hops[node];
+                        alternative = notes.horizontal_hops[node];
                     }
                     if alternative.is_some() && alternative_distance < BASICALLY_INFINITY {
                         next = alternative;
