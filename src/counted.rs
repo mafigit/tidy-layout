@@ -15,6 +15,8 @@ pub(crate) enum Work {
     /// Something that keeps its place, a side of a card or a piece of a line, held against a piece
     /// that is still to be moved to the middle of its room.
     WallsAsked,
+    /// The route of another connection held against a straight line that could replace a route.
+    RoutesAsked,
 }
 
 #[cfg(test)]
@@ -81,5 +83,11 @@ mod tests {
     fn the_room_of_a_piece_is_held_against_every_wall_once_not_again_for_each_piece_that_got_its_place() {
         let (small, large) = (for_each_line(Work::WallsAsked, 8, 8), for_each_line(Work::WallsAsked, 16, 16));
         assert!(large < small * 5.0, "{small} for each line, and {large} in a diagram four times as large");
+    }
+
+    #[test]
+    fn a_straight_line_instead_of_a_route_is_held_against_the_routes_around_it_not_against_all() {
+        let (small, large) = (for_each_line(Work::RoutesAsked, 8, 8), for_each_line(Work::RoutesAsked, 16, 16));
+        assert!(large < small * 1.5, "{small} for each line, and {large} in a diagram four times as large");
     }
 }

@@ -9,6 +9,7 @@
 //! `isDuplicateOf`). For connections with an arrow at their target and no label; Go's `math.Pow`
 //! is repeated step by step so that prices come out bit for bit.
 
+use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
 use crate::routing::geometry::{Orientation, euclidean_distance, segments_intersect};
 use crate::routing::router::Costs;
@@ -288,6 +289,7 @@ pub fn straight_line_costs(graph: &Graph, routes: &[Vec<Point>], edge: usize) ->
 /// its route. A slanted line counts four times its length, so it wins only over a long detour.
 pub fn straighten_one(graph: &Graph, routes: &mut [Vec<Point>], edge: usize) {
     let others = others_of(graph, routes, edge);
+    count(Work::RoutesAsked, others.len());
     let wire = graph.edges[edge];
     let Some((from_port, to_port, mut line_cost)) =
         route_line(graph, Costs::of(graph).non_center_port, wire.from, wire.to, &others)
