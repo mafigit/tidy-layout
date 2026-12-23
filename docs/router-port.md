@@ -596,6 +596,16 @@ inputs.
   with a single piece on it when looking for shared stretches (it has none anyway).
 - **Speed and size.** The bookshop landscape (22 cards, 27 connections, all with labels) is
   routed and labelled in 7 ms in WebAssembly. The engine is 371 KB, 119 KB compressed.
+- **Large diagrams (2026-12-23).** TALA asks every card and every route wherever it asks any.
+  That is nothing at 30 cards and most of the time at 1,000. Where only what lies near can have a
+  say, only that is asked: cards near a point (`Near` in `ovg.rs`), routes around a straight line
+  and around a label (`Extent`), walls that are new since a piece was asked last (`balance`). A
+  search wipes the points it reached, not all (`Notes` in `router.rs`). 1,000 cards in rows with
+  1,300 connections took 3.1 s and take 0.7, 5,000 cards 83 s and 9, on one machine. Two tests hold
+  this: `src/counted.rs` counts the work and says how it may grow, and `tests/same_routes.rs` has
+  what the engine answered before, to the last bit. What is left of the time is mostly the searches
+  themselves: diagrams off the grid, where every card brings its own rows and columns, stay slow
+  (1,000 cards 9 s).
 
 - **Order of the graph's points.** TALA walks Go maps while it adds points, so the order of
   `OVG.Nodes` (and each point's `Index`) differs between runs. Which points exist, their flags and
