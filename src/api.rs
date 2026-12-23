@@ -639,9 +639,9 @@ const ROOM_TRIES: usize = 24;
 /// no other line, and if no label that was clear comes to lie in the way. Of the places that
 /// work, the one that moves the lines least is taken; where none works, nothing changes.
 fn make_room(cards: &[Node], edges: &[Edge], routes: &mut Vec<Vec<Point>>, sizes: &[Option<labels::LabelSize>], places: &mut [Option<Point>]) {
+    let mut was_in_the_way = labels_in_the_way(cards, routes, sizes, places);
     for label in 0..places.len() {
         let (Some(_), Some(size)) = (places[label], sizes[label]) else { continue };
-        let was_in_the_way = labels_in_the_way(cards, routes, sizes, places);
         if !was_in_the_way[label] {
             continue;
         }
@@ -744,6 +744,7 @@ fn make_room(cards: &[Node], edges: &[Edge], routes: &mut Vec<Vec<Point>>, sizes
             let now_in_the_way = labels_in_the_way(cards, routes, sizes, places);
             let no_worse = !now_in_the_way[label] && (0..places.len()).all(|other| was_in_the_way[other] || !now_in_the_way[other]);
             if sound && no_worse {
+                was_in_the_way = now_in_the_way;
                 break;
             }
             *routes = held_routes;
