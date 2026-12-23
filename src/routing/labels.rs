@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 
+use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
 use crate::policy::LABEL_PADDING;
 use crate::routing::geometry::{Orientation, euclidean_distance, segments_intersect};
@@ -407,6 +408,7 @@ fn best_place(
         let top_left = label_top_left(route, position, percentage, size);
         let label = Rect { top_left, width: size.width, height: size.height };
         let area = size.width * size.height;
+        count(Work::LabelNeighbours, cards.len() + routes.len());
 
         // Cards: every card closer than the padding counts once with the label's whole area, and
         // again with the area it really covers.
