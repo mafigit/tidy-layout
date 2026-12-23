@@ -35,7 +35,10 @@ pub fn round_to_cell(value: f64, cell_size: f64) -> f64 {
 
 /// Is the top-left corner of any card exactly here? This counts the moving card too, as in TALA.
 fn is_occupied(graph: &Graph, point: Point) -> bool {
-    graph.nodes.iter().any(|n| n.top_left == point)
+    match &graph.near {
+        Some(near) => near.at(point).any(|card| graph.nodes[card].top_left == point),
+        None => graph.nodes.iter().any(|n| n.top_left == point),
+    }
 }
 
 /// Would the card, with its top-left corner at `point`, come closer to another card than the
@@ -44,17 +47,22 @@ pub fn does_overlap(graph: &Graph, moving: usize, point: Point) -> bool {
     let node = &graph.nodes[moving];
     let right = point.x + node.width;
     let bottom = point.y + node.height;
-    graph.nodes.iter().enumerate().any(|(index, other)| {
+    let too_close = |index: usize| {
         if index == moving {
             return false;
         }
         count(Work::PlacesTried, 1);
+        let other = &graph.nodes[index];
         let delta = graph.gap_between(moving, index, point);
         point.x < other.top_left.x + other.width + delta
             && right + delta > other.top_left.x
             && point.y < other.top_left.y + other.height + delta
             && bottom + delta > other.top_left.y
-    })
+    };
+    match &graph.near {
+        Some(near) => near.any_over(point, Point { x: right, y: bottom }, too_close),
+        None => (0..graph.nodes.len()).any(too_close),
+    }
 }
 
 /// The candidate at the offset from `p`, on the grid, if the card can go there.

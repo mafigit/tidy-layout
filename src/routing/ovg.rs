@@ -18,6 +18,7 @@ use std::hash::{Hash, Hasher};
 
 use crate::counted::{Work, count};
 use crate::graph::{Graph, Node, Point};
+use crate::near::{Near, bounding_box};
 use crate::routing::geometry::{Orientation, euclidean_distance};
 use crate::routing::tuning::{
     EXTRA_POINT_LAYERS, MIN_PORT_CLEARANCE, MIN_ROUTE_NODE_CLEARANCE, NODE_PROXIMITY_THRESHOLD,
@@ -308,56 +309,23 @@ impl Ovg {
 /// TALA `pointNearGraphNode`: within 20 of a card of the group that is routed. Cards of other
 /// groups that are only in the way are not asked.
 ///
-/// The cards are filed by the squares of a grid they reach into with their 20, so that a point
-/// asks only those of its own square.
-struct Near<'a> {
+/// The cards are filed with their 20 by where they are, so that a point asks only those around it.
+struct Clearance<'a> {
     graph: &'a Graph,
-    step: f64,
-    squares: HashMap<(i64, i64), Vec<usize>>,
+    cards: Near,
 }
 
-impl<'a> Near<'a> {
+impl<'a> Clearance<'a> {
     fn new(graph: &'a Graph) -> Self {
-        let (tl, br) = bounding_box(&graph.nodes);
-        // About a card and its gap, and never more than some four squares each way for every card
-        // of a row of a square diagram: a card as wide as the world is filed in a few hundred.
-        let step = ((br.x - tl.x).max(br.y - tl.y) / (4.0 * (graph.nodes.len() as f64).sqrt())).max(256.0);
-        let mut near = Near { graph, step, squares: HashMap::new() };
-        for card in graph.nearby..graph.nodes.len() {
-            let node = &graph.nodes[card];
-            let first = near.square(Point { x: node.top_left.x - MIN_ROUTE_NODE_CLEARANCE, y: node.top_left.y - MIN_ROUTE_NODE_CLEARANCE });
-            let last = near.square(Point { x: node.right() + MIN_ROUTE_NODE_CLEARANCE, y: node.bottom() + MIN_ROUTE_NODE_CLEARANCE });
-            for x in first.0..=last.0 {
-                for y in first.1..=last.1 {
-                    near.squares.entry((x, y)).or_default().push(card);
-                }
-            }
-        }
-        near
-    }
-
-    fn square(&self, point: Point) -> (i64, i64) {
-        ((point.x / self.step).floor() as i64, (point.y / self.step).floor() as i64)
+        Clearance { graph, cards: Near::new(&graph.nodes, graph.nearby, |_| MIN_ROUTE_NODE_CLEARANCE) }
     }
 
     fn is_near(&self, point: Point) -> bool {
-        let cards = self.squares.get(&self.square(point)).map_or(&[][..], Vec::as_slice);
-        count(Work::CardsAsked, cards.len());
-        cards.iter().any(|card| self.graph.nodes[*card].is_point_near(point))
+        self.cards.at(point).any(|card| {
+            count(Work::CardsAsked, 1);
+            self.graph.nodes[card].is_point_near(point)
+        })
     }
-}
-
-/// TALA `tightBoundingBox`.
-fn bounding_box(nodes: &[Node]) -> (Point, Point) {
-    let mut tl = Point { x: f64::INFINITY, y: f64::INFINITY };
-    let mut br = Point { x: f64::NEG_INFINITY, y: f64::NEG_INFINITY };
-    for node in nodes {
-        tl.x = tl.x.min(node.top_left.x);
-        tl.y = tl.y.min(node.top_left.y);
-        br.x = br.x.max(node.right());
-        br.y = br.y.max(node.bottom());
-    }
-    (tl, br)
 }
 
 /// Where the ports are, for the questions asked about every candidate point. TALA `ovgPortIndex`.
@@ -592,7 +560,7 @@ pub(crate) fn add_intersections(ovg: &mut Ovg, graph: &Graph, mut xs: Vec<f64>, 
 /// TALA `addEdgesNodes`: for every connection, points around its two cards and halfway between
 /// them.
 fn add_edge_points(ovg: &mut Ovg, graph: &Graph) {
-    let (index, cards) = (PortIndex::new(ovg, graph), Near::new(graph));
+    let (index, cards) = (PortIndex::new(ovg, graph), Clearance::new(graph));
     for edge in &graph.edges {
         if edge.from == edge.to {
             continue;
@@ -717,7 +685,7 @@ fn layers() -> impl Iterator<Item = f64> {
 /// TALA `addPortConnectionNodesAtBoundaries`: every port gets points outside all cards, straight
 /// above, below, left and right of it, where no card is in the way.
 fn add_port_connections_at_boundaries(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
-    let cards = Near::new(graph);
+    let cards = Clearance::new(graph);
     // The cards a column or a row runs through: no other is in the way of a line along it.
     let (mut in_column, mut in_row): (HashMap<Coord, Vec<usize>>, HashMap<Coord, Vec<usize>>) = Default::default();
     for layer in layers() {
@@ -843,7 +811,7 @@ pub(crate) fn points_box(ovg: &Ovg) -> (Point, Point) {
 /// on the outline are ports, and the next step adds the same points for every port: there
 /// the step is left out. A hierarchy's own graph has other points on its outline.)
 pub(crate) fn add_boundary_layers(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
-    let cards = Near::new(graph);
+    let cards = Clearance::new(graph);
     for layer in layers() {
         for id in ovg.nodes.clone() {
             let at = ovg.point(id);
@@ -871,7 +839,7 @@ pub(crate) fn add_boundary_layers(ovg: &mut Ovg, graph: &Graph, tl: Point, br: P
 
 /// TALA `addCornerNodes`.
 pub(crate) fn add_corners(ovg: &mut Ovg, graph: &Graph, tl: Point, br: Point) {
-    let cards = Near::new(graph);
+    let cards = Clearance::new(graph);
     for layer in layers() {
         let corners = [
             Point { x: tl.x - layer, y: tl.y - layer },
@@ -1084,7 +1052,7 @@ mod tests {
                 .collect();
             let nearby = if seed % 7 == 0 { nodes.len() / 2 } else { 0 };
             let graph = Graph { nearby, ..Graph::new(nodes, Vec::new()) };
-            let index = Near::new(&graph);
+            let index = Clearance::new(&graph);
             // Anywhere, and on every edge of what counts as near, and just off it.
             let mut points: Vec<Point> = (0..60).map(|_| Point { x: out + from_to(-world, world), y: out + from_to(-world, world) }).collect();
             for node in &graph.nodes {

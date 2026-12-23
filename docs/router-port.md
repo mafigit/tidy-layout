@@ -598,7 +598,7 @@ inputs.
   routed and labelled in 7 ms in WebAssembly. The engine is 371 KB, 119 KB compressed.
 - **Large diagrams (2026-12-23).** TALA asks every card and every route wherever it asks any.
   That is nothing at 30 cards and most of the time at 1,000. Where only what lies near can have a
-  say, only that is asked: cards near a point (`Near` in `ovg.rs`), routes around a straight line
+  say, only that is asked: cards near a point (`Near` in `near.rs`), routes around a straight line
   and around a label (`Extent`), walls that are new since a piece was asked last (`balance`). A
   search wipes the points it reached, not all (`Notes` in `router.rs`). 1,000 cards in rows with
   1,300 connections took 3.1 s and take 0.7, 5,000 cards 83 s and 9, on one machine. Two tests hold

@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `snap` answers as it did when every place it tried went over all connections of the diagram.
-//! [`slow_snap`] is that `snap`, word for word: no list of each card's own connections, and an
-//! id looked for from the first card on. The two are asked the same questions, step by step as a
-//! card is drawn over a diagram, and their whole answers must be the same: the place bit for
-//! bit, the ring, or the words of the refusal.
+//! `snap` answers as it did when every place it tried went over all cards and all connections of
+//! the diagram. [`slow_snap`] is that `snap`, word for word: cards not filed by where they are, no
+//! list of each card's own connections, and an id looked for from the first card on. The two are
+//! asked the same questions, step by step as a card is drawn over a diagram, and their whole
+//! answers must be the same: the place bit for bit, the ring, or the words of the refusal.
 
 use serde_json::{Value, json};
 use tidy_layout::api::{SnapRequest, SnapResponse, snap, snap_json};

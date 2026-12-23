@@ -6,6 +6,7 @@
 //! `Graph.ComputeCellSize` (graph.go), `Node.deltaToGuarded` (node.go) and `Cluster.Resize`,
 //! `Cluster.ArrangeClusterNodes` (cluster.go).
 
+use crate::near::Near;
 use crate::policy::{CONNECTED_NODE_GAP, MIN_CELL_SIZE, NODE_GAP};
 
 #[cfg(test)]
@@ -159,6 +160,9 @@ pub struct Graph {
     /// TALA asks them too whether a cluster may turn: its transaction for that is one on the
     /// whole diagram.
     pub outside: Vec<Node>,
+    /// The cards by where they are (`file_by_place`), for whether a card has room at a place. It
+    /// holds as long as no card moves but the one it was made for. None: all cards are asked.
+    pub near: Option<Near>,
     /// How often a cluster of this graph turned for good.
     pub turns: usize,
     /// For routing one group of a diagram: how many of the first cards are cards of other
@@ -270,6 +274,7 @@ impl Graph {
             behind: Vec::new(),
             own_edges: Vec::new(),
             outside: Vec::new(),
+            near: None,
             turns: 0,
             tree_links: Vec::new(),
             tree_edges: Vec::new(),
@@ -278,6 +283,18 @@ impl Graph {
             clusters: Vec::new(),
             length_cache: Default::default(),
         }
+    }
+
+    /// Files the cards by where they are, each with the gap `moving` keeps to it, before many
+    /// places are tried for `moving`: each is then held against the cards around it alone.
+    pub(crate) fn file_by_place(&mut self, moving: usize) {
+        let mut gaps = vec![NODE_GAP; self.nodes.len()];
+        for edge in self.edges_of(moving) {
+            let gap = &mut gaps[edge.other(moving)];
+            *gap = gap.max(CONNECTED_NODE_GAP).max(edge.min_width).max(edge.min_height);
+        }
+        // A pixel more, so that no rounding has a say.
+        self.near = Some(Near::new(&self.nodes, 0, |card| gaps[card] + 1.0));
     }
 
     /// TALA `placementEdgeLengthState`: the key of the price cache, with the prices TALA's

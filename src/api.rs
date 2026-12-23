@@ -128,13 +128,15 @@ pub fn snap(request: &SnapRequest) -> Result<SnapResponse, String> {
         own_edges[edge.from].push(index);
         own_edges[edge.to].push(index);
     }
-    let graph = Graph { cell_size, own_edges, ..Graph::new(nodes, edges) };
+    let mut graph = Graph { cell_size, own_edges, ..Graph::new(nodes, edges) };
 
     let wanted = Point { x: request.wanted.x, y: request.wanted.y };
     let on_grid = Point { x: round_to_cell(wanted.x, cell_size), y: round_to_cell(wanted.y, cell_size) };
     if !does_overlap(&graph, moving, on_grid) {
         return Ok(SnapResponse { x: on_grid.x, y: on_grid.y, ring: 0 });
     }
+    // Far from any room thousands of places are tried.
+    graph.file_by_place(moving);
     let nearest = closest_unoccupied(&graph, moving, wanted).ok_or("no free place near the wanted one")?;
     let mut place = nearest.top_left;
     if graph.edges_of(moving).next().is_some() {

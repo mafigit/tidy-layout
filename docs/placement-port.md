@@ -1005,6 +1005,19 @@ one, taken before the move.
   two lines are tried then decides the score. Not possible with the editor's cards of 220 by
   120; the fixture holds such layouts.
 
+- **`snap` asks only the cards around a place (2026-12-23).** TALA holds every place it tries
+  against every card. An optimizer that moves cards about has to; `snap` moves one card and looks
+  for its place among cards that stay, and over a dense part of a large diagram it tries
+  thousands. So `snap` files the cards by the squares of a grid they reach into with the gap the
+  card keeps to them (`Graph::file_by_place`, `src/near.rs`, which the router asks too), and a
+  place is held against those of its squares, with the same comparison as before. A card or a gap
+  as wide as thousands of squares is asked everywhere. The optimizer asks all cards, as it did.
+  Over 1,000 cards zoomed out to 0.2 a card held in the middle took 129 ms (500 at most) and
+  takes 3 (8), over 5,000 at 0.36 it took 166 (558) and takes 5 (16), where no place is free
+  within the 100 rings 10 to 30, on one machine. Two tests hold this: `src/counted.rs` counts the
+  cards a place is held against, and `tests/snap_same_answers.rs` asks the `snap` of before
+  beside this one, on seeded diagrams: the same places to the last bit, and the same refusals.
+
 ## How it is checked
 
 - `tests/move_reference.rs` replays 341 recorded moves: the places looked at, edge length and

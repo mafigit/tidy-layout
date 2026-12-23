@@ -21,6 +21,7 @@ pub mod graph;
 pub mod hierarchy;
 pub mod hierarchy_layout;
 pub mod join;
+pub mod near;
 pub mod node_placement;
 pub mod optimizer;
 pub mod pack;
