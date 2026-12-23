@@ -103,7 +103,11 @@ pub(crate) fn overlaps(a: (Point, Point), b: (Point, Point), axis: Axis, buffer:
 /// TALA `routeSegmentBounds`: how far the piece can move either way before it meets something
 /// locked that lies beside it (or within the spacing buffer of its ends).
 pub(crate) fn bounds(piece: (Point, Point), locked: &[(Point, Point)]) -> (f64, f64) {
-    let (mut floor, mut ceil) = (f64::NEG_INFINITY, f64::INFINITY);
+    bounds_within((f64::NEG_INFINITY, f64::INFINITY), piece, locked)
+}
+
+/// [`bounds`] where part of what is locked is known to leave the piece this room already.
+fn bounds_within((mut floor, mut ceil): (f64, f64), piece: (Point, Point), locked: &[(Point, Point)]) -> (f64, f64) {
     if piece.0 == piece.1 {
         return (floor, ceil);
     }
@@ -320,6 +324,12 @@ pub fn balance(graph: &Graph, routes: &mut [Vec<Point>]) {
         }
         locked.extend(kept.into_iter().map(Locked::Piece));
 
+        // The room of every free piece between the walls seen so far, and where the piece was then.
+        // What is locked keeps its place, so each time only the new walls are asked; where one
+        // moved after all, or the piece did, by an end it shares with a piece that moved, all are.
+        let mut walls: Vec<(Point, Point)> = Vec::new();
+        let mut rooms = vec![(f64::NEG_INFINITY, f64::INFINITY); pieces.len()];
+        let mut stood: Vec<Option<(Point, Point)>> = vec![None; pieces.len()];
         while is_locked.iter().any(|locked| !locked) {
             let locked_now: Vec<(Point, Point)> = locked
                 .iter()
@@ -328,6 +338,7 @@ pub fn balance(graph: &Graph, routes: &mut [Vec<Point>]) {
                     Locked::Piece(piece) => ends(routes, *piece),
                 })
                 .collect();
+            let known = if walls.iter().zip(&locked_now).all(|(was, is)| was == is) { walls.len() } else { 0 };
             // Every free piece with its range; the smallest range goes first.
             let mut ranges: Vec<Option<(f64, f64)>> = vec![None; pieces.len()];
             let mut least = (f64::NEG_INFINITY, f64::INFINITY);
@@ -336,8 +347,14 @@ pub fn balance(graph: &Graph, routes: &mut [Vec<Point>]) {
                     continue;
                 }
                 let piece_ends = ends(routes, *piece);
-                count(Work::WallsAsked, locked_now.len());
-                let (mut floor, mut ceil) = bounds(piece_ends, &locked_now);
+                let (room, new) = if stood[index] == Some(piece_ends) && known > 0 {
+                    (rooms[index], &locked_now[known..])
+                } else {
+                    ((f64::NEG_INFINITY, f64::INFINITY), &locked_now[..])
+                };
+                count(Work::WallsAsked, new.len());
+                let (mut floor, mut ceil) = bounds_within(room, piece_ends, new);
+                (stood[index], rooms[index]) = (Some(piece_ends), (floor, ceil));
                 if floor == f64::NEG_INFINITY {
                     floor = axis.across(piece_ends.0) - UNBOUNDED_SEGMENT_MOVE;
                 }
@@ -349,6 +366,7 @@ pub fn balance(graph: &Graph, routes: &mut [Vec<Point>]) {
                     least = (floor, ceil);
                 }
             }
+            walls = locked_now;
             let with_least: Vec<usize> = (0..pieces.len()).filter(|index| ranges[*index] == Some(least)).collect();
 
             for &index in &with_least {
