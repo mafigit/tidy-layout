@@ -8,6 +8,13 @@
 
 use crate::policy::{CONNECTED_NODE_GAP, MIN_CELL_SIZE, NODE_GAP};
 
+#[cfg(test)]
+thread_local! {
+    /// How many connections were looked at so far for being a card's own: for the tests that count
+    /// work instead of timing it.
+    pub static LOOKED_AT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -328,6 +335,10 @@ impl Graph {
             .copied()
             .chain(all)
             .map(|index| (index, &self.edges[index]))
+            .inspect(|_| {
+                #[cfg(test)]
+                LOOKED_AT.with(|count| count.set(count.get() + 1));
+            })
             .filter(move |(index, edge)| (edge.from == node || edge.to == node) && !self.hidden.contains(index))
     }
 

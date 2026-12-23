@@ -1456,3 +1456,39 @@ pub fn arrange_json(input: &str) -> String {
     }
     .expect("the answer is plain data")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::LOOKED_AT;
+
+    /// Rows of 20 cards, each connected to the card to its right and to the one below it, and a
+    /// card in the first ten rows dropped between four others.
+    fn drop_in_rows(rows: usize) -> SnapRequest {
+        let id = |row: usize, column: usize| format!("{row}-{column}");
+        let mut cards = Vec::new();
+        let mut connections = Vec::new();
+        for (row, column) in (0..rows).flat_map(|row| (0..20).map(move |column| (row, column))) {
+            cards.push(Card { id: id(row, column), x: column as f64 * 300.0, y: row as f64 * 200.0, width: 220.0, height: 120.0 });
+            let ends = [(row, column + 1), (row + 1, column)].into_iter().filter(|end| end.0 < rows && end.1 < 20);
+            connections.extend(ends.map(|end| Connection { from: id(row, column), to: id(end.0, end.1), label: None }));
+        }
+        SnapRequest { cards, connections, moving: id(5, 10), wanted: Position { x: 3140.0, y: 1110.0 }, cell_size: Some(20.0) }
+    }
+
+    #[test]
+    fn the_work_of_a_drop_grows_along_with_the_diagram_and_not_with_its_square() {
+        let counted = [10, 20, 40, 80, 160].map(|rows| {
+            let request = drop_in_rows(rows);
+            let before = LOOKED_AT.get();
+            // Away from where it is wanted: places around it were tried and priced.
+            assert!(snap(&request).unwrap().ring > 0);
+            (request.connections.len() as f64, (LOOKED_AT.get() - before) as f64)
+        });
+        // What a connection more adds, far from the drop: a few looks, and in a large diagram no
+        // more than in a small one.
+        let added: Vec<f64> = counted.windows(2).map(|pair| (pair[1].1 - pair[0].1) / (pair[1].0 - pair[0].0)).collect();
+        assert!(added.iter().all(|looks| *looks <= 50.0 && *looks <= added[0] * 1.1), "{counted:?}, a connection more: {added:?}");
+        assert!(counted[0].1 > 0.0);
+    }
+}
