@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { LayoutEngineError, loadLayoutEngine } from '../index'
+import { LayoutEngineError, drawingsOf, loadLayoutEngine } from '../index'
 import type { LayoutEngine, SnapRequest } from '../index'
 
 // Runs the real engine: pkg/tidy_layout.wasm, built by `bin/build`.
@@ -104,6 +104,26 @@ describe('the layout engine, through WebAssembly', () => {
         const gap = Math.max(q.x - (p.x + p.width), p.x - (q.x + q.width), q.y - (p.y + p.height), p.y - (q.y + q.height))
         expect(gap).toBeGreaterThanOrEqual(20)
       }
+    }
+  })
+
+  it('arranges in parts as in one go: each drawing by itself, in any order, then the pick', () => {
+    const names = Array.from({ length: 14 }, (_, i) => `c${i}`)
+    const diagram = {
+      cards: names.map((name, i) => ({ ...card(name, (i % 4) * 301.7, Math.floor(i / 4) * 200.3), width: 160 + (i % 3) * 40.1 })),
+      connections: names.flatMap((from, i) => [
+        { from, to: names[(i * 5 + 3) % 14]!, ...(i % 3 === 0 && { label: { width: 60.4 + i, height: 18 } }) },
+        ...(i % 2 ? [{ from, to: names[(i + 1) % 14]! }] : []),
+      ]),
+    }
+    for (const request of [diagram, { ...diagram, shortPaths: true }]) {
+      const count = drawingsOf(request)
+      expect(count).toBe('shortPaths' in request ? 8 : 3)
+      const drawings: string[] = []
+      for (let which = count - 1; which >= 0; which--) drawings[which] = engine.draw(request, which)
+      expect(engine.pick(request, drawings)).toEqual(engine.arrange(request))
+      expect(() => engine.draw(request, count)).toThrow(new LayoutEngineError(`there is no drawing ${count} of ${count}`))
+      expect(() => engine.pick(request, drawings.slice(1))).toThrow(new LayoutEngineError(`${count} drawings are needed to pick from, there are ${count - 1}`))
     }
   })
 
