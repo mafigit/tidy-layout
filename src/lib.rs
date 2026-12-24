@@ -37,6 +37,8 @@ pub mod routing;
 pub mod score;
 pub mod sizeless;
 pub mod swap;
+#[cfg(test)]
+mod swap_tries;
 mod tree_layout;
 pub mod trees;
 #[cfg(all(target_arch = "wasm32", feature = "wasm-exports"))]

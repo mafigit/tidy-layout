@@ -25,12 +25,20 @@ pub(crate) enum Work {
     PlacesTried,
     /// The gap a card must keep to another worked out from the connections between the two.
     GapsWorkedOut,
+    /// Two cards that swap places to see whether the diagram gets shorter.
+    SwapsTried,
+    /// What a card costs where it is worked out, by the stages that ask for the whole diagram.
+    CardsPriced,
+    /// Two connections asked whether they cross.
+    LinesCrossed,
+    /// Two cards held against each other for whether they may stand so after a move.
+    PairsAsked,
 }
 
 #[cfg(test)]
 thread_local! {
     /// One count for each kind of work.
-    static COUNTS: std::cell::RefCell<[usize; 8]> = std::cell::RefCell::default();
+    static COUNTS: std::cell::RefCell<[usize; 12]> = std::cell::RefCell::default();
 }
 
 #[inline(always)]
@@ -71,7 +79,7 @@ mod tests {
 
     /// How much of it laying the lines of such a grid takes, for each connection.
     fn for_each_line(work: Work, columns: usize, rows: usize) -> f64 {
-        COUNTS.replace([0; 8]);
+        COUNTS.replace([0; 12]);
         let request = grid(columns, rows);
         route(&request).unwrap();
         let counted = COUNTS.with_borrow(|counts| counts[work as usize]);
@@ -82,7 +90,7 @@ mod tests {
     /// How much of it takes a card of the middle of such a grid held over another, two columns and
     /// two rows on: there is room for it nowhere but where it came from.
     fn for_a_card_held(work: Work, columns: usize, rows: usize) -> usize {
-        COUNTS.replace([0; 8]);
+        COUNTS.replace([0; 12]);
         let RouteRequest { cards, connections } = grid(columns, rows);
         let middle = &cards[rows / 2 * columns + columns / 2];
         let (moving, wanted) = (middle.id.clone(), Position { x: middle.x + 640.0, y: middle.y + 480.0 });

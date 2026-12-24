@@ -17,6 +17,7 @@
 //! abductions of the clusters). Not ported: cards that belong to a tree (`NodeToTree`), fixed
 //! places, cards without connections that are "near" another.
 
+use crate::counted::{Work, count};
 use crate::gorand::GoRand;
 use crate::graph::{Arrangement, Graph, Node, Point, Vessel};
 use crate::placement::{
@@ -318,6 +319,7 @@ impl Allowed {
     }
 
     fn pair_allowed(&self, graph: &Graph, a: usize, b: usize) -> bool {
+        count(Work::PairsAsked, 1);
         if self.close_before.contains(&(a, b)) {
             self.covering_before.contains(&(a, b)) || !covers(graph, a, b)
         } else {

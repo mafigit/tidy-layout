@@ -13,6 +13,7 @@
 //! `countEdgeCrossingsExcludingSharedNodes`) and `internal/layoutgraph/segment_crossing.go`
 //! (`SegmentsCross`).
 
+use crate::counted::{Work, count};
 use crate::graph::{Graph, Point};
 use crate::optimizer::{Allowed, reachable, rotate_around, turn_cluster};
 use crate::place::{Placed, mirror, mirrors};
@@ -37,23 +38,25 @@ fn segments_cross(u0: Point, u1: Point, v0: Point, v1: Point) -> bool {
 /// lines, from the middle of a card to the middle of the other, cross.
 pub fn crossings(graph: &Graph) -> i64 {
     let line = |edge: usize| (graph.nodes[graph.edges[edge].from].center(), graph.nodes[graph.edges[edge].to].center());
-    let mut count = 0;
+    let mut crossed = 0;
     for first in 0..graph.edges.len() {
         for second in first + 1..graph.edges.len() {
             let (a, b) = (graph.edges[first], graph.edges[second]);
             if a.from == b.from || a.from == b.to || a.to == b.from || a.to == b.to {
                 continue;
             }
+            count(Work::LinesCrossed, 1);
             let ((u0, u1), (v0, v1)) = (line(first), line(second));
-            count += i64::from(segments_cross(u0, u1, v0, v1));
+            crossed += i64::from(segments_cross(u0, u1, v0, v1));
         }
     }
-    count
+    crossed
 }
 
 /// What a card costs where it is: the length of its connections, less a cell per connection
 /// when it lies symmetric. The closure `measure` in TALA `swapOptimize`.
 fn measure(graph: &Graph, node: usize, costs: &Costs) -> f64 {
+    count(Work::CardsPriced, 1);
     let length = node_edge_length(graph, node, costs.turn);
     length - node_symmetry(graph, node) * graph.cell_size * graph.edges_of(node).count() as f64
 }
@@ -136,6 +139,7 @@ fn swap_optimize(placed: &mut Placed) -> bool {
             // swap that is looked at is priced with the cards of every cluster in order: the
             // transaction that tries it has put them so.
             let tried = |graph: &mut Graph, smart: bool| {
+                count(Work::SwapsTried, 1);
                 let before = (graph.nodes[node].top_left, graph.nodes[candidate].top_left, graph.vessels.clone());
                 in_order(graph);
                 if smart {
