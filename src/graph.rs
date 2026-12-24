@@ -14,6 +14,8 @@ thread_local! {
     /// How many connections were looked at so far for being a card's own: for the tests that count
     /// work instead of timing it.
     pub static LOOKED_AT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// And how many of them were.
+    pub static LINES_GIVEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -357,6 +359,10 @@ impl Graph {
                 LOOKED_AT.with(|count| count.set(count.get() + 1));
             })
             .filter(move |(index, edge)| (edge.from == node || edge.to == node) && !self.hidden.contains(index))
+            .inspect(|_| {
+                #[cfg(test)]
+                LINES_GIVEN.with(|count| count.set(count.get() + 1));
+            })
     }
 
     /// The cluster a card is the vessel of.

@@ -24,6 +24,8 @@ pub mod join;
 pub mod near;
 pub mod node_placement;
 pub mod optimizer;
+#[cfg(test)]
+mod own_lines;
 pub mod pack;
 pub mod pipeline;
 pub mod place;
