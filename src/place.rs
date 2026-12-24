@@ -16,7 +16,7 @@
 use crate::clusters::{Arrangement, Cluster, find_clusters, with_vessels};
 use crate::gorand::GoRand;
 use crate::gosort::sort_slice;
-use crate::graph::{Edge, Graph, Node, Point, RoutedCluster, TreeLink, Vessel, compute_cell_size};
+use crate::graph::{Edge, Graph, Lines, Node, Point, RoutedCluster, TreeLink, Vessel, compute_cell_size};
 use crate::routing::labels::{LabelSize, Placed as PlacedLabel, Position, label_top_left};
 use crate::hierarchy::find_hierarchies;
 use crate::hierarchy_layout::place_hierarchies;
@@ -455,6 +455,7 @@ pub fn place_shaped(whole: &mut Graph, found: &Found, seed: i64, shapes: Shapes)
         let ends = found_edge(whole, found, card);
         graph.edges.push(Edge { from: node_of(ends.0), to: node_of(ends.1), ..*edge });
     }
+    graph.lines = Lines::of(graph.nodes.len(), &graph.edges);
     // TALA's top-level list, and every card's own list of connections: what was there before
     // the trees came back, then the tree cards and their connections in the order they came.
     graph.asking_order = (0..vesseled.nodes.len()).chain(reconnected.iter().map(|(card, _)| node_of(*card))).collect();

@@ -1017,6 +1017,15 @@ one, taken before the move.
   within the 100 rings 10 to 30, on one machine. Two tests hold this: `src/counted.rs` counts the
   cards a place is held against, and `tests/snap_same_answers.rs` asks the `snap` of before
   beside this one, on seeded diagrams: the same places to the last bit, and the same refusals.
+- **A card has a list of its connections (2026-12-24).** In TALA every card holds its own;
+  here a graph holds them all once, and a card's were looked for among all of them each time
+  something asked: for every place that is tried and every card it is held against. `Graph::lines`
+  now files them by card, in the order of `Graph::edges`. That order counts: prices are added up in
+  it, and another gives other last bits. `Graph::own_edges`, once trees are back in the graph, goes
+  before it as ever. Who adds a connection files them anew; until then the new ones are looked
+  through behind the list. `src/own_lines.rs` counts what is gone through, and arranges seeded
+  diagrams once with nothing filed, as before, and once with the lists: the same drawing to the
+  last bit.
 
 ## How it is checked
 

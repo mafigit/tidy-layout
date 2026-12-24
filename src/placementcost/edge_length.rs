@@ -243,7 +243,7 @@ fn cluster_penalty(graph: &Graph, vessel: &Vessel, outside: usize, direction: Or
     let this = whole.orientation(card);
     // TALA `clusterExactlyTwoExternalConnectedNodes`: the cards the cluster is connected to.
     let mut neighbours: Vec<usize> = Vec::new();
-    for edge in graph.edges.iter().filter(|edge| edge.from == vessel.node || edge.to == vessel.node) {
+    for (_, edge) in graph.all_edges_of(vessel.node) {
         if !neighbours.contains(&edge.other(vessel.node)) {
             neighbours.push(edge.other(vessel.node));
         }

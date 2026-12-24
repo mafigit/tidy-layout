@@ -16,6 +16,9 @@ thread_local! {
     pub static LOOKED_AT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// And how many of them were.
     pub static LINES_GIVEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// For the test that holds the lists against the way before them: no connection is filed, so
+    /// each question goes through all.
+    pub static NOTHING_FILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,10 +127,63 @@ impl Vessel {
     }
 }
 
+/// The connections of a graph by the cards at their ends: per card a list of indices in
+/// `Graph::edges`, in the order of `edges`. The order counts: prices are added up in it, and in
+/// another the sum has other last bits.
+///
+/// Connections that joined the graph after they were filed are looked through behind the list,
+/// so a list that is not up to date costs time and leaves nothing out. A connection must keep
+/// its place and its ends once it is filed.
+#[derive(Clone, Debug, Default)]
+pub struct Lines {
+    /// Where in `indices` the list of each card starts, and where the last one ends.
+    starts: Vec<usize>,
+    indices: Vec<usize>,
+    /// How many connections there were.
+    filed: usize,
+}
+
+impl Lines {
+    pub fn of(cards: usize, edges: &[Edge]) -> Self {
+        #[cfg(test)]
+        if NOTHING_FILED.get() {
+            return Lines::default();
+        }
+        // A connection from a card to itself is once in the card's list.
+        let ends = |edge: &Edge| [Some(edge.from), (edge.to != edge.from).then_some(edge.to)].into_iter().flatten().filter(move |end| *end < cards);
+        let mut starts = vec![0; cards + 1];
+        for end in edges.iter().flat_map(ends) {
+            starts[end + 1] += 1;
+        }
+        for card in 0..cards {
+            starts[card + 1] += starts[card];
+        }
+        let mut next = starts.clone();
+        let mut indices = vec![0; starts[cards]];
+        for (index, edge) in edges.iter().enumerate() {
+            for end in ends(edge) {
+                indices[next[end]] = index;
+                next[end] += 1;
+            }
+        }
+        Lines { starts, indices, filed: edges.len() }
+    }
+
+    /// The list of a card, and how many connections it was made from.
+    fn at(&self, card: usize) -> (&[usize], usize) {
+        match self.starts.get(card..card + 2) {
+            Some(ends) => (&self.indices[ends[0]..ends[1]], self.filed),
+            None => (&[], 0),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    /// `edges` by the cards at their ends. Whoever adds to `edges` files them anew.
+    pub lines: Lines,
     /// The step of the placement grid.
     pub cell_size: f64,
     /// Whether a connection may be one slanted line from card to card, as TALA draws it where
@@ -262,9 +318,11 @@ impl Graph {
     /// A graph with the cell size TALA derives from the card sizes, routed as TALA routes it.
     pub fn new(nodes: Vec<Node>, edges: Vec<Edge>) -> Self {
         let cell_size = compute_cell_size(&nodes);
+        let lines = Lines::of(nodes.len(), &edges);
         Graph {
             nodes,
             edges,
+            lines,
             cell_size,
             slanted_lines: true,
             hidden: Vec::new(),
@@ -346,19 +404,27 @@ impl Graph {
 
     /// The connections of a card as `edges_of` gives them, each with its index in `edges`.
     pub fn indexed_edges_of(&self, node: usize) -> impl Iterator<Item = (usize, &Edge)> {
-        let (own, all) = match self.own_edges.get(node) {
-            Some(own) => (own.as_slice(), 0..0),
-            None => (&[][..], 0..self.edges.len()),
-        };
-        own.iter()
+        self.picked(node, self.own_edges.get(node).map(Vec::as_slice)).filter(|(index, _)| !self.hidden.contains(index))
+    }
+
+    /// The connections of a card in the order of `edges`, each with its index there, also those
+    /// that are hidden for a while.
+    pub fn all_edges_of(&self, node: usize) -> impl Iterator<Item = (usize, &Edge)> {
+        self.picked(node, None)
+    }
+
+    /// The connections of a card out of its own list, or out of the one in the order of `edges`.
+    fn picked<'a>(&'a self, node: usize, own: Option<&'a [usize]>) -> impl Iterator<Item = (usize, &'a Edge)> {
+        let (list, from) = own.map_or_else(|| self.lines.at(node), |own| (own, self.edges.len()));
+        list.iter()
             .copied()
-            .chain(all)
+            .chain(from..self.edges.len())
             .map(|index| (index, &self.edges[index]))
             .inspect(|_| {
                 #[cfg(test)]
                 LOOKED_AT.with(|count| count.set(count.get() + 1));
             })
-            .filter(move |(index, edge)| (edge.from == node || edge.to == node) && !self.hidden.contains(index))
+            .filter(move |(_, edge)| edge.from == node || edge.to == node)
             .inspect(|_| {
                 #[cfg(test)]
                 LINES_GIVEN.with(|count| count.set(count.get() + 1));
@@ -392,9 +458,7 @@ impl Graph {
     }
 
     pub fn are_connected(&self, a: usize, b: usize) -> bool {
-        self.edges
-            .iter()
-            .any(|e| (e.from == a && e.to == b) || (e.from == b && e.to == a))
+        self.all_edges_of(a).any(|(_, edge)| edge.other(a) == b)
     }
 
     /// The gap the card `moving`, with its top-left corner at `at`, must keep to `other`:

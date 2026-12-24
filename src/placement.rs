@@ -235,7 +235,7 @@ pub fn fill_placement_points(
     // Per connected card, in the order of the cards: connections, widest and highest label room.
     let mut rooms: Vec<(usize, u32, f64, f64)> = Vec::new();
     // TALA works this out once, before any connection is hidden.
-    for (index, edge) in graph.edges.iter().enumerate().filter(|(_, edge)| edge.from == moving || edge.to == moving) {
+    for (index, edge) in graph.all_edges_of(moving) {
         // Not a connection of a cluster's card (TALA `abductedEdges`).
         if graph.behind.get(index).copied().flatten().is_some() {
             continue;

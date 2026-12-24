@@ -340,7 +340,7 @@ pub fn turn_cluster(graph: &mut Graph, which: usize) -> bool {
     let whole = graph.nodes[vessel.node].clone();
     // TALA `clusterExternalConnectedNodes`: the cards the cluster is connected to.
     let mut neighbours: Vec<usize> = Vec::new();
-    for edge in graph.edges.iter().filter(|edge| edge.from == vessel.node || edge.to == vessel.node) {
+    for (_, edge) in graph.all_edges_of(vessel.node) {
         if !neighbours.contains(&edge.other(vessel.node)) {
             neighbours.push(edge.other(vessel.node));
         }

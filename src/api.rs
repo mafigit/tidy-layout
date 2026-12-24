@@ -122,13 +122,7 @@ pub fn snap(request: &SnapRequest) -> Result<SnapResponse, String> {
         Some(_) => return Err("the cell size must be 1 or more".into()),
         None => compute_cell_size(&nodes),
     };
-    // Every place tried asks for the connections of the card, for each card around it.
-    let mut own_edges = vec![Vec::new(); nodes.len()];
-    for (index, edge) in edges.iter().enumerate() {
-        own_edges[edge.from].push(index);
-        own_edges[edge.to].push(index);
-    }
-    let mut graph = Graph { cell_size, own_edges, ..Graph::new(nodes, edges) };
+    let mut graph = Graph { cell_size, ..Graph::new(nodes, edges) };
 
     let wanted = Point { x: request.wanted.x, y: request.wanted.y };
     let on_grid = Point { x: round_to_cell(wanted.x, cell_size), y: round_to_cell(wanted.y, cell_size) };

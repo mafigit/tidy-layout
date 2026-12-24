@@ -2,10 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Tests of how a card finds its connections while a diagram is arranged: what that costs.
+//! Tests of how a card finds its connections while a diagram is arranged: what that costs, and
+//! that a diagram is arranged as it was when each question went through all connections, to the
+//! last bit.
 
+use crate::api::{ArrangeRequest, Card, Connection, LabelSize, arrange};
 use crate::gorand::GoRand;
-use crate::graph::{Edge, Graph, LINES_GIVEN, LOOKED_AT, Node, Point};
+use crate::graph::{Edge, Graph, LINES_GIVEN, LOOKED_AT, Lines, NOTHING_FILED, Node, Point};
 use crate::pipeline::{Drawing, layout};
 
 fn below(random: &mut GoRand, end: usize) -> usize {
@@ -67,7 +70,7 @@ pub(crate) fn diagram(sort: Sort, count: usize, seed: i64) -> Graph {
             }
         }
         Sort::Trees => {
-            let ring = below(random, 2) * (3 + below(random, 3));
+            let ring = below(random, 2) * (3 + below(random, 3)).min(count);
             ends.extend((0..ring).map(|card| (card, (card + 1) % ring)));
             ends.extend((ring.max(1)..count).map(|card| (below(random, card), card)));
         }
@@ -148,4 +151,98 @@ fn a_card_that_asks_for_its_connections_goes_through_its_own_and_not_through_all
         // A connection has two ends, and a few steps ask for one of them alone.
         assert!(small < 1.5 && large < 1.5, "{sort:?}: {small} looked at for each that was the card's own, and {large} among twice as many cards");
     }
+}
+
+/// The answer of `ask` as it was before the lists: each question goes through all connections.
+fn through_all<T>(ask: impl FnOnce() -> T) -> T {
+    NOTHING_FILED.set(true);
+    let answer = ask();
+    NOTHING_FILED.set(false);
+    answer
+}
+
+/// Whatever a drawing consists of, numbers by their bits, or the words of the refusal.
+fn told(drawing: &Result<Drawing, crate::pipeline::LayoutError>) -> String {
+    let drawing = match drawing {
+        Ok(drawing) => drawing,
+        Err(error) => return format!("{error:?}"),
+    };
+    let bits = |points: &[Point]| points.iter().map(|point| (point.x.to_bits(), point.y.to_bits())).collect::<Vec<_>>();
+    let cards: Vec<_> = drawing.graph.nodes.iter().map(|card| (bits(&[card.top_left]), card.width.to_bits(), card.height.to_bits())).collect();
+    let routes: Vec<_> = drawing.routes.iter().map(|route| bits(route)).collect();
+    // A number written with {:?} reads back as the same number.
+    format!("{:?} {cards:?} {:?} {routes:?} {:?} {:?} {:?}", drawing.graph.ids, drawing.graph.edges, drawing.labels, drawing.graph.levels, drawing.graph.clusters)
+}
+
+#[test]
+fn a_diagram_is_drawn_as_it_was_when_every_question_went_through_all_connections() {
+    let mut seen = Seen::default();
+    for sort in SORTS {
+        for seed in 1..=24 {
+            let given = diagram(sort, 4 + seed as usize % 11, seed);
+            let old = through_all(|| layout(&diagram(sort, 4 + seed as usize % 11, seed), seed));
+            let new = layout(&given, seed);
+            assert_eq!(told(&new), told(&old), "{sort:?}, seed {seed}");
+            if let Ok(drawing) = new {
+                seen.note(&drawing);
+            }
+        }
+    }
+    assert!(seen.drawings > 150 && seen.clusters > 20 && seen.trees > 20 && seen.hierarchies > 20, "{seen:?}");
+}
+
+#[test]
+fn so_is_the_drawing_picked_also_with_short_paths_and_connections_from_a_card_to_itself() {
+    for sort in SORTS {
+        for seed in 1..=4 {
+            let given = diagram(sort, 5 + 2 * seed as usize, seed);
+            let id = |card: usize| format!("c{card}");
+            let cards = given.nodes.iter().enumerate().map(|(card, node)| Card { id: id(card), x: node.top_left.x, y: node.top_left.y, width: node.width, height: node.height });
+            let mut connections: Vec<Connection> = given
+                .edges
+                .iter()
+                .map(|edge| Connection { from: id(edge.from), to: id(edge.to), label: edge.has_label().then_some(LabelSize { width: edge.min_width, height: edge.min_height }) })
+                .collect();
+            connections.insert(connections.len() / 2, Connection { from: id(1), to: id(1), label: None });
+            let request = ArrangeRequest { cards: cards.collect(), connections, short_paths: seed % 2 == 0 };
+            let (old, new) = (through_all(|| arrange(&request)), arrange(&request));
+            assert_eq!(format!("{new:?}"), format!("{old:?}"), "{sort:?}, seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_card_is_given_its_connections_in_their_order_whether_they_are_filed_or_not() {
+    let random = &mut GoRand::new(5);
+    let mut asked = 0;
+    for round in 0..300 {
+        let mut graph = diagram(SORTS[round % SORTS.len()], 3 + below(random, 12), round as i64);
+        let count = graph.nodes.len();
+        // Connections from a card to itself, some of them filed with the others.
+        for _ in 0..below(random, 4) {
+            let card = below(random, count);
+            graph.edges.insert(below(random, graph.edges.len() + 1), Edge::plain(card, card));
+        }
+        graph.lines = Lines::of(count, &graph.edges);
+        // Some that joined the graph since, and a card with them.
+        if round % 3 == 0 {
+            graph.nodes.push(graph.nodes[0].clone());
+            graph.edges.extend([Edge::plain(count, below(random, count)), Edge::plain(below(random, count), below(random, count))]);
+        }
+        if round % 4 == 0 {
+            graph.hidden = (0..graph.edges.len()).filter(|_| below(random, 3) == 0).collect();
+        }
+        for card in 0..graph.nodes.len() {
+            let all: Vec<usize> = (0..graph.edges.len()).filter(|index| graph.edges[*index].from == card || graph.edges[*index].to == card).collect();
+            assert_eq!(graph.all_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), all);
+            let in_sight: Vec<usize> = all.iter().copied().filter(|index| !graph.hidden.contains(index)).collect();
+            assert_eq!(graph.indexed_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), in_sight);
+            for other in 0..graph.nodes.len() {
+                let connected = graph.edges.iter().any(|edge| (edge.from == card && edge.to == other) || (edge.from == other && edge.to == card));
+                assert_eq!(graph.are_connected(card, other), connected);
+            }
+            asked += all.len();
+        }
+    }
+    assert!(asked > 5000, "{asked}");
 }

@@ -11,7 +11,7 @@
 use serde_json::{Value, json};
 use tidy_layout::api::{SnapRequest, SnapResponse, snap, snap_json};
 use tidy_layout::gorand::GoRand;
-use tidy_layout::graph::{Edge, Graph, Node, Point, compute_cell_size};
+use tidy_layout::graph::{Edge, Graph, Lines, Node, Point, compute_cell_size};
 use tidy_layout::placement::{closest_unoccupied, does_overlap, fill_placement_points, move_node_to_best, round_to_cell};
 use tidy_layout::placementcost::edge_length::SIDE_EDGE_SPACING;
 use tidy_layout::policy::LABEL_PADDING;
@@ -51,7 +51,7 @@ fn slow_snap(request: &SnapRequest) -> Result<SnapResponse, String> {
         Some(_) => return Err("the cell size must be 1 or more".into()),
         None => compute_cell_size(&nodes),
     };
-    let graph = Graph { cell_size, ..Graph::new(nodes, edges) };
+    let graph = Graph { cell_size, lines: Lines::default(), ..Graph::new(nodes, edges) };
 
     let wanted = Point { x: request.wanted.x, y: request.wanted.y };
     let on_grid = Point { x: round_to_cell(wanted.x, cell_size), y: round_to_cell(wanted.y, cell_size) };
