@@ -16,6 +16,8 @@ with a small API of its own on top. It is not affiliated with or endorsed by Ter
   connections, less TALA's reward for symmetry), and the cards are pushed together again. The
   finished drawing is kept where its routes read better. On random trees TALA's pick became
   12% shorter.
+- `draw` and `pick`: the same in parts, for who has several processors: `draw` makes one of the
+  drawings `arrange` picks from, `pick` takes them all and answers what `arrange` would.
 - `route`: connectors around the cards, at right angles, with places for their labels.
   Different from TALA in these things:
   - No two connectors lie on one line. TALA lets connections of one card share an end and the

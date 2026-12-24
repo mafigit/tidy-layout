@@ -64,3 +64,17 @@ pub unsafe extern "C" fn route(ptr: *const u8, len: usize) -> u64 {
 pub unsafe extern "C" fn arrange(ptr: *const u8, len: usize) -> u64 {
     unsafe { ask(ptr, len, crate::api::arrange_json) }
 }
+
+/// # Safety
+/// `ptr` and `len` must describe a buffer from [`alloc`] holding the request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn draw(ptr: *const u8, len: usize) -> u64 {
+    unsafe { ask(ptr, len, crate::api::draw_json) }
+}
+
+/// # Safety
+/// `ptr` and `len` must describe a buffer from [`alloc`] holding the request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pick(ptr: *const u8, len: usize) -> u64 {
+    unsafe { ask(ptr, len, crate::api::pick_json) }
+}

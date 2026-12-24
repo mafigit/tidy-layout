@@ -993,6 +993,28 @@ pub struct ArrangeResponse {
     pub seed: i64,
 }
 
+/// "One of the drawings you would pick from": which, counted from 0. For who arranges on several
+/// processors: [`draw`] for each, then [`pick`].
+#[derive(Deserialize)]
+pub struct DrawRequest {
+    pub diagram: ArrangeRequest,
+    pub which: usize,
+}
+
+/// A drawing as [`pick`] takes it. What is in it is nobody else's: numbers bit for bit, as another
+/// last digit could make the pick another one.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct DrawResponse {
+    pub drawing: String,
+}
+
+/// "Pick the best of these": every drawing [`draw`] gives for the same diagram, in their order.
+#[derive(Deserialize)]
+pub struct PickRequest {
+    pub diagram: ArrangeRequest,
+    pub drawings: Vec<String>,
+}
+
 /// The gap the editor keeps between two cards.
 pub const CARD_GAP: f64 = 20.0;
 
@@ -1211,10 +1233,33 @@ fn arranged_boxes(drawing: &Drawing, sizes: &[Node]) -> Result<Vec<Node>, String
 /// TALA's pick 12% shorter (2026-12-11). With short paths, TALA's pick, finished too, is kept
 /// where its routes are then shorter.
 pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
-    check_cards(&request.cards)?;
-    if request.cards.is_empty() {
-        return Ok(ArrangeResponse { cards: Vec::new(), seed: SEEDS[0] });
+    let given = given(request)?;
+    let drawings = runs(request).into_iter().map(|run| draw_run(&given, run)).collect::<Result<Vec<_>, _>>()?;
+    pick_of(request, &given, drawings)
+}
+
+/// One of the drawings [`arrange`] picks from: its score, and every card where it gets.
+struct Drawn {
+    score: Score,
+    boxes: Vec<Node>,
+}
+
+/// A drawing, or in words why the pipeline gave none.
+type Run = Result<Drawn, String>;
+
+/// The drawings [`arrange`] picks from, in their order: TALA's seeds, then those of short paths.
+fn runs(request: &ArrangeRequest) -> Vec<(i64, Shapes)> {
+    let mut runs: Vec<(i64, Shapes)> = SEEDS.iter().map(|seed| (*seed, Shapes::TALA)).collect();
+    if request.short_paths {
+        runs.extend((1..=SHORT_PATH_SEEDS).map(|seed| (seed, Shapes::NONE)));
     }
+    runs
+}
+
+/// The diagram of a request as the pipeline takes it, without the connections from a card to
+/// itself.
+fn given(request: &ArrangeRequest) -> Result<Graph, String> {
+    check_cards(&request.cards)?;
     let index = |id: &str| {
         request.cards.iter().position(|c| c.id == id).ok_or_else(|| format!("unknown card: {id}"))
     };
@@ -1224,7 +1269,8 @@ pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
         .map(|c| Node { top_left: Point { x: c.x, y: c.y }, width: c.width, height: c.height })
         .collect();
     let mut edges = Vec::with_capacity(request.connections.len());
-    for connection in &request.connections {
+    // Without a card nothing is asked of the connections.
+    for connection in request.connections.iter().filter(|_| !request.cards.is_empty()) {
         let (from, to) = (index(&connection.from)?, index(&connection.to)?);
         if from == to {
             continue;
@@ -1236,30 +1282,42 @@ pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
             .map_or((0.0, 0.0), |label| (label.width, label.height));
         edges.push(Edge { from, to, min_width, min_height });
     }
-    let given = Graph::new(nodes, edges);
+    Ok(Graph::new(nodes, edges))
+}
+
+/// One run of the pipeline.
+fn draw_run(given: &Graph, (seed, shapes): (i64, Shapes)) -> Result<Run, String> {
+    if given.nodes.is_empty() {
+        return Ok(Ok(Drawn { score: Score { penalty: 0.0, area: 0.0 }, boxes: Vec::new() }));
+    }
     let mut sizes = given.clone();
     prescale(&mut sizes);
+    match layout_shaped(given, seed, shapes) {
+        Ok(drawing) => {
+            let score = evaluate(&drawing.graph, &drawing.routes, &drawing.labels);
+            Ok(Ok(Drawn { score, boxes: arranged_boxes(&drawing, &sizes.nodes)? }))
+        }
+        Err(error) => Ok(Err(format!("{error:?}"))),
+    }
+}
 
-    let mut runs: Vec<(i64, Shapes)> = SEEDS.iter().map(|seed| (*seed, Shapes::TALA)).collect();
-    if request.short_paths {
-        runs.extend((1..=SHORT_PATH_SEEDS).map(|seed| (seed, Shapes::NONE)));
+/// The best of the drawings, one for each of [`runs`] and in that order, finished.
+fn pick_of(request: &ArrangeRequest, given: &Graph, drawn: Vec<Run>) -> Result<ArrangeResponse, String> {
+    if request.cards.is_empty() {
+        return Ok(ArrangeResponse { cards: Vec::new(), seed: SEEDS[0] });
     }
     let mut drawings = Vec::new();
     let mut first_error = None;
-    for (seed, shapes) in runs {
-        match layout_shaped(&given, seed, shapes) {
-            Ok(drawing) => {
-                let score = evaluate(&drawing.graph, &drawing.routes, &drawing.labels);
-                let boxes = arranged_boxes(&drawing, &sizes.nodes)?;
-                drawings.push((seed, shapes, score, boxes));
-            }
+    for ((seed, shapes), run) in runs(request).into_iter().zip(drawn) {
+        match run {
+            Ok(Drawn { score, boxes }) => drawings.push((seed, shapes, score, boxes)),
             Err(error) => {
                 first_error.get_or_insert(error);
             }
         }
     }
     if drawings.is_empty() {
-        return Err(format!("no drawing found: {:?}", first_error.expect("at least one seed")));
+        return Err(format!("no drawing found: {}", first_error.expect("at least one seed")));
     }
     let pushed = |at: usize| {
         let mut boxes = drawings[at].3.clone();
@@ -1311,6 +1369,50 @@ pub fn arrange(request: &ArrangeRequest) -> Result<ArrangeResponse, String> {
         })
         .collect();
     Ok(ArrangeResponse { cards, seed })
+}
+
+/// One of the drawings [`arrange`] picks from. [`arrange`] is all of them, and then [`pick`].
+pub fn draw(request: &DrawRequest) -> Result<DrawResponse, String> {
+    let runs = runs(&request.diagram);
+    let run = runs.get(request.which).ok_or_else(|| format!("there is no drawing {} of {}", request.which, runs.len()))?;
+    Ok(DrawResponse { drawing: written(&draw_run(&given(&request.diagram)?, *run)?) })
+}
+
+/// What [`arrange`] answers, from the drawings it would have made itself.
+pub fn pick(request: &PickRequest) -> Result<ArrangeResponse, String> {
+    let (wanted, are) = (runs(&request.diagram).len(), request.drawings.len());
+    if wanted != are {
+        return Err(format!("{wanted} drawings are needed to pick from, there are {are}"));
+    }
+    let given = given(&request.diagram)?;
+    let drawings = request.drawings.iter().enumerate().map(|(which, text)| read(text, given.nodes.len()).ok_or(format!("drawing {which} is none of this diagram")));
+    pick_of(&request.diagram, &given, drawings.collect::<Result<_, _>>()?)
+}
+
+/// What a drawing begins with that the pipeline gave none for; the reason follows.
+const REFUSED: char = '!';
+
+fn written(run: &Run) -> String {
+    let Drawn { score, boxes } = match run {
+        Ok(drawn) => drawn,
+        Err(error) => return format!("{REFUSED}{error}"),
+    };
+    let cards = boxes.iter().flat_map(|card| [card.top_left.x, card.top_left.y, card.width, card.height]);
+    let numbers: Vec<String> = [score.penalty, score.area].into_iter().chain(cards).map(|number| format!("{:x}", number.to_bits())).collect();
+    numbers.join(" ")
+}
+
+fn read(text: &str, cards: usize) -> Option<Run> {
+    if let Some(error) = text.strip_prefix(REFUSED) {
+        return Some(Err(error.to_string()));
+    }
+    let numbers: Vec<f64> = text.split(' ').map(|number| u64::from_str_radix(number, 16).ok().map(f64::from_bits)).collect::<Option<_>>()?;
+    let (score, boxes) = numbers.split_at_checked(2)?;
+    if boxes.len() != 4 * cards {
+        return None;
+    }
+    let boxes = boxes.chunks_exact(4).map(|card| Node { top_left: Point { x: card[0], y: card[1] }, width: card[2], height: card[3] }).collect();
+    Some(Ok(Drawn { score: Score { penalty: score[0], area: score[1] }, boxes }))
 }
 
 /// The seeds of the drawings without hierarchies and clusters that short paths try.
@@ -1457,6 +1559,30 @@ pub fn arrange_json(input: &str) -> String {
     let answer = serde_json::from_str::<ArrangeRequest>(input)
         .map_err(|e| format!("not an arrange request: {e}"))
         .and_then(|request| arrange(&request));
+    match answer {
+        Ok(response) => serde_json::to_string(&response),
+        Err(error) => serde_json::to_string(&Failure { error }),
+    }
+    .expect("the answer is plain data")
+}
+
+/// [`draw`] from and to JSON. A failure is `{"error": "..."}`.
+pub fn draw_json(input: &str) -> String {
+    let answer = serde_json::from_str::<DrawRequest>(input)
+        .map_err(|e| format!("not a draw request: {e}"))
+        .and_then(|request| draw(&request));
+    match answer {
+        Ok(response) => serde_json::to_string(&response),
+        Err(error) => serde_json::to_string(&Failure { error }),
+    }
+    .expect("the answer is plain data")
+}
+
+/// [`pick`] from and to JSON. A failure is `{"error": "..."}`.
+pub fn pick_json(input: &str) -> String {
+    let answer = serde_json::from_str::<PickRequest>(input)
+        .map_err(|e| format!("not a pick request: {e}"))
+        .and_then(|request| pick(&request));
     match answer {
         Ok(response) => serde_json::to_string(&response),
         Err(error) => serde_json::to_string(&Failure { error }),

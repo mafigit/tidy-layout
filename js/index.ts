@@ -105,7 +105,17 @@ export interface LayoutEngine {
    * corner of the box around all cards stays where it was.
    */
   arrange(request: ArrangeRequest): ArrangeResponse
+  /**
+   * `arrange` in parts, for who can work on several at a time: one of the drawings it picks from, of
+   * which there are `drawingsOf`, counted from 0. What is in it is for `pick` alone.
+   */
+  draw(request: ArrangeRequest, which: number): string
+  /** What `arrange` answers, to the last bit, from all drawings of the same request in their order. */
+  pick(request: ArrangeRequest, drawings: readonly string[]): ArrangeResponse
 }
+
+/** How many drawings of a request there are to pick from. */
+export const drawingsOf = ({ shortPaths }: ArrangeRequest): number => (shortPaths ? 8 : 3)
 
 export class LayoutEngineError extends Error {
   constructor(message: string) {
@@ -121,6 +131,8 @@ interface EngineExports {
   snap(pointer: number, length: number): bigint
   route(pointer: number, length: number): bigint
   arrange(pointer: number, length: number): bigint
+  draw(pointer: number, length: number): bigint
+  pick(pointer: number, length: number): bigint
 }
 
 /**
@@ -161,5 +173,7 @@ export async function loadLayoutEngine(
     snap: (request) => ask<SnapPlace>(engine.snap, request),
     route: (request) => ask<Routes>(engine.route, request),
     arrange: (request) => ask<ArrangeResponse>(engine.arrange, request),
+    draw: (diagram, which) => ask<{ drawing: string }>(engine.draw, { diagram, which }).drawing,
+    pick: (diagram, drawings) => ask<ArrangeResponse>(engine.pick, { diagram, drawings }),
   }
 }
