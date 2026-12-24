@@ -318,6 +318,13 @@ impl Allowed {
         Self::pairs(graph).all(|(a, b)| !(moved(a) || moved(b)) || self.pair_allowed(graph, a, b))
     }
 
+    /// The same for a state that differs only by the cards `moved` from one the transaction took,
+    /// or from the one it starts from: the pairs without them stand as they did.
+    pub(crate) fn now_for(&self, graph: &Graph, moved: &[usize]) -> bool {
+        let others = |card: usize| (0..graph.nodes.len()).filter(move |other| *other != card);
+        moved.iter().all(|&card| others(card).all(|other| self.pair_allowed(graph, card, other) && self.pair_allowed(graph, other, card)))
+    }
+
     fn pair_allowed(&self, graph: &Graph, a: usize, b: usize) -> bool {
         count(Work::PairsAsked, 1);
         if self.close_before.contains(&(a, b)) {

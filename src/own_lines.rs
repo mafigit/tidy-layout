@@ -12,7 +12,7 @@ use crate::gorand::GoRand;
 use crate::graph::{Edge, Graph, LINES_GIVEN, LOOKED_AT, Lines, NOTHING_FILED, Node, Point};
 use crate::pipeline::{Drawing, layout};
 
-fn below(random: &mut GoRand, end: usize) -> usize {
+pub(crate) fn below(random: &mut GoRand, end: usize) -> usize {
     ((random.float64() * end as f64) as usize).min(end - 1)
 }
 

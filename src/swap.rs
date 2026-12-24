@@ -14,7 +14,7 @@
 //! (`SegmentsCross`).
 
 use crate::counted::{Work, count};
-use crate::graph::{Graph, Point};
+use crate::graph::{Graph, Node, Point};
 use crate::optimizer::{Allowed, reachable, rotate_around, turn_cluster};
 use crate::place::{Placed, mirror, mirrors};
 use crate::placement::precision_compare;
@@ -37,20 +37,24 @@ fn segments_cross(u0: Point, u1: Point, v0: Point, v1: Point) -> bool {
 /// TALA `GraphEdgeCrossings`: the pairs of connections that share no card and whose straight
 /// lines, from the middle of a card to the middle of the other, cross.
 pub fn crossings(graph: &Graph) -> i64 {
-    let line = |edge: usize| (graph.nodes[graph.edges[edge].from].center(), graph.nodes[graph.edges[edge].to].center());
-    let mut crossed = 0;
-    for first in 0..graph.edges.len() {
-        for second in first + 1..graph.edges.len() {
-            let (a, b) = (graph.edges[first], graph.edges[second]);
-            if a.from == b.from || a.from == b.to || a.to == b.from || a.to == b.to {
-                continue;
-            }
-            count(Work::LinesCrossed, 1);
-            let ((u0, u1), (v0, v1)) = (line(first), line(second));
-            crossed += i64::from(segments_cross(u0, u1, v0, v1));
-        }
+    crossed(graph).count() as i64
+}
+
+/// Those pairs.
+fn crossed(graph: &Graph) -> impl Iterator<Item = (usize, usize)> {
+    let lines = graph.edges.len();
+    (0..lines).flat_map(move |first| (first + 1..lines).map(move |second| (first, second))).filter(|(first, second)| cross(graph, *first, *second))
+}
+
+/// Whether two connections are such a pair.
+fn cross(graph: &Graph, first: usize, second: usize) -> bool {
+    let (a, b) = (graph.edges[first], graph.edges[second]);
+    if a.from == b.from || a.from == b.to || a.to == b.from || a.to == b.to {
+        return false;
     }
-    crossed
+    count(Work::LinesCrossed, 1);
+    let center = |card: usize| graph.nodes[card].center();
+    segments_cross(center(a.from), center(a.to), center(b.from), center(b.to))
 }
 
 /// What a card costs where it is: the length of its connections, less a cell per connection
@@ -64,12 +68,18 @@ fn measure(graph: &Graph, node: usize, costs: &Costs) -> f64 {
 /// TALA `EdgeLength` with sizes: what all cards cost, and every crossing. Through TALA's
 /// cache (`Graph::length_cache`).
 pub fn length(graph: &Graph, costs: &Costs) -> f64 {
+    let cards = || (0..graph.nodes.len()).map(|node| measure(graph, node, costs)).sum();
+    length_from(graph, costs, cards, || crossings(graph))
+}
+
+/// The same from what all cards cost and the number of crossings, which are asked for where the
+/// cache does not know the length.
+fn length_from(graph: &Graph, costs: &Costs, cards: impl FnOnce() -> f64, crossings: impl FnOnce() -> i64) -> f64 {
     let key = graph.length_key(true);
     if let Some(known) = graph.length_cache.get(&key) {
         return known;
     }
-    let cards: f64 = (0..graph.nodes.len()).map(|node| measure(graph, node, costs)).sum();
-    let total = cards + costs.crossing * crossings(graph) as f64;
+    let total = cards() + costs.crossing * crossings() as f64;
     graph.length_cache.insert(key, total, costs.turn, costs.crossing);
     total
 }
@@ -82,14 +92,83 @@ pub(crate) fn in_order(graph: &mut Graph) {
     }
 }
 
+/// The length of a diagram in its parts, from which follows that of the same diagram with two
+/// cards elsewhere: only what the two change is worked out anew. TALA works out all of it for
+/// every two cards that try to swap.
+pub(crate) struct Parts {
+    /// What each card costs (`measure`).
+    cards: Vec<f64>,
+    /// Per card the connections its price depends on: its own, and those of the cards at their
+    /// other ends, whose symmetry has a say in it.
+    lines: Vec<Vec<usize>>,
+    /// Per connection the box around its two cards. No line that a price asks about, whether a
+    /// card is in the way of it, leaves the box of its connection.
+    boxes: Vec<Node>,
+    /// The connections that cross, in pairs.
+    crossed: Vec<(usize, usize)>,
+}
+
+impl Parts {
+    pub(crate) fn of(graph: &Graph, costs: &Costs) -> Self {
+        let own = |card: usize| graph.all_edges_of(card).map(|(line, _)| line);
+        let lines = |card: usize| {
+            let mut lines: Vec<usize> = own(card).flat_map(|line| own(graph.edges[line].other(card)).chain([line])).collect();
+            lines.sort_unstable();
+            lines.dedup();
+            lines
+        };
+        let around = |a: &Node, b: &Node| {
+            let top_left = Point { x: a.top_left.x.min(b.top_left.x), y: a.top_left.y.min(b.top_left.y) };
+            Node { top_left, width: a.right().max(b.right()) - top_left.x, height: a.bottom().max(b.bottom()) - top_left.y }
+        };
+        Parts {
+            cards: (0..graph.nodes.len()).map(|card| measure(graph, card, costs)).collect(),
+            lines: (0..graph.nodes.len()).map(lines).collect(),
+            boxes: graph.edges.iter().map(|edge| around(&graph.nodes[edge.from], &graph.nodes[edge.to])).collect(),
+            crossed: crossed(graph).collect(),
+        }
+    }
+
+    /// `length` and `crossings` of the graph, which is the one the parts are of but for the cards
+    /// `moved`; those stood at `before`.
+    pub(crate) fn with_moved(&self, graph: &Graph, costs: &Costs, moved: [usize; 2], before: [&Node; 2]) -> (f64, i64) {
+        let is_moved = |line: usize| moved.contains(&graph.edges[line].from) || moved.contains(&graph.edges[line].to);
+        let mut lines: Vec<usize> = moved.iter().flat_map(|card| graph.all_edges_of(*card)).map(|(line, _)| line).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let stay = self.crossed.iter().filter(|(first, second)| !is_moved(*first) && !is_moved(*second)).count();
+        // Two of them are one pair.
+        let others = |first: usize| (0..graph.edges.len()).filter(move |second| *second > first || !is_moved(*second));
+        let come = lines.iter().map(|first| others(*first).filter(|second| cross(graph, *first, *second)).count()).sum::<usize>();
+        let crossings = (stay + come) as i64;
+
+        // Added up in the order of the cards, as ever: in another the sum has other last bits.
+        let cards = || {
+            let asked = self.boxes_with([before[0], before[1], &graph.nodes[moved[0]], &graph.nodes[moved[1]]]);
+            let price = |card: usize| if self.lines[card].iter().any(|line| asked[*line]) { measure(graph, card, costs) } else { self.cards[card] };
+            (0..graph.nodes.len()).map(price).sum()
+        };
+        (length_from(graph, costs, cards, || crossings), crossings)
+    }
+
+    /// Per connection whether one of the places is in its box. The places of its own cards are.
+    fn boxes_with(&self, places: [&Node; 4]) -> Vec<bool> {
+        // A pixel more, so that no rounding has a say.
+        let meet = |a: &Node, b: &Node| {
+            a.top_left.x <= b.right() + 1.0 && b.top_left.x <= a.right() + 1.0 && a.top_left.y <= b.bottom() + 1.0 && b.top_left.y <= a.bottom() + 1.0
+        };
+        self.boxes.iter().map(|room| places.iter().any(|place| meet(room, place))).collect()
+    }
+}
+
 /// TALA `swapPositions`: the two cards exchange their top-left corners.
-fn swap_positions(graph: &mut Graph, a: usize, b: usize) {
+pub(crate) fn swap_positions(graph: &mut Graph, a: usize, b: usize) {
     (graph.nodes[a].top_left, graph.nodes[b].top_left) = (graph.nodes[b].top_left, graph.nodes[a].top_left);
 }
 
 /// TALA `smartSwapPositions`: the two cards exchange places so that the outer sides of the pair
 /// stay where they were.
-fn smart_swap_positions(graph: &mut Graph, a: usize, b: usize) {
+pub(crate) fn smart_swap_positions(graph: &mut Graph, a: usize, b: usize) {
     let (first, second) = (graph.nodes[a].clone(), graph.nodes[b].clone());
     let (x, y) = (first.top_left.x, first.top_left.y);
     let far_x = second.top_left.x + second.width - first.width;
@@ -119,6 +198,8 @@ fn swap_optimize(placed: &mut Placed) -> bool {
     // TALA's one transaction for the stage: the cards too close or covering each other at its
     // start may stay so; an accepted swap does not change that (`existingOverlaps`).
     let allowed = Allowed::from(&placed.graph);
+    // Of the diagram as it stands, the cards of every cluster in order: until two cards swap.
+    let mut parts: Option<Parts> = None;
     for node in 0..placed.graph.nodes.len() {
         if stays(placed, node) || placed.graph.edges_of(node).next().is_none() {
             continue;
@@ -126,7 +207,14 @@ fn swap_optimize(placed: &mut Placed) -> bool {
         // The prices of a bend and of a crossing are taken when they are first asked for.
         let costs = placed.prices();
         let graph = &mut placed.graph;
-        let now = (measure(graph, node, &costs), length(graph, &costs), crossings(graph));
+        let parts_now = parts.get_or_insert_with(|| {
+            let vessels = graph.vessels.clone();
+            in_order(graph);
+            let parts = Parts::of(graph, &costs);
+            graph.vessels = vessels;
+            parts
+        });
+        let now = (measure(graph, node, &costs), length(graph, &costs), parts_now.crossed.len() as i64);
         let mut best: Option<(usize, bool)> = None;
         let mut best_length = f64::INFINITY;
         let candidates: Vec<usize> = graph.cards_in_the_way().collect();
@@ -140,16 +228,20 @@ fn swap_optimize(placed: &mut Placed) -> bool {
             // transaction that tries it has put them so.
             let tried = |graph: &mut Graph, smart: bool| {
                 count(Work::SwapsTried, 1);
-                let before = (graph.nodes[node].top_left, graph.nodes[candidate].top_left, graph.vessels.clone());
+                let before = (graph.nodes[node].clone(), graph.nodes[candidate].clone(), graph.vessels.clone());
                 in_order(graph);
                 if smart {
                     smart_swap_positions(graph, node, candidate);
                 } else {
                     swap_positions(graph, node, candidate);
                 }
-                let result =
-                    if allowed.now(graph) { (measure(graph, node, &costs), length(graph, &costs), crossings(graph)) } else { (0.0, 0.0, 0) };
-                (graph.nodes[node].top_left, graph.nodes[candidate].top_left, graph.vessels) = before;
+                let result = if allowed.now_for(graph, &[node, candidate]) {
+                    let (length, crossings) = parts_now.with_moved(graph, &costs, [node, candidate], [&before.0, &before.1]);
+                    (measure(graph, node, &costs), length, crossings)
+                } else {
+                    (0.0, 0.0, 0)
+                };
+                (graph.nodes[node], graph.nodes[candidate], graph.vessels) = before;
                 result
             };
             let (plain, smart) = (tried(graph, false), tried(graph, true));
@@ -196,6 +288,7 @@ fn swap_optimize(placed: &mut Placed) -> bool {
                 swap_positions(&mut placed.graph, node, candidate);
             }
             in_order(&mut placed.graph);
+            parts = None;
         }
     }
     swapped

@@ -1034,6 +1034,16 @@ one, taken before the move.
   keep to any other, which is filed with its connections: what is not within that is not within the
   one the two must keep, as a sum with more in it never rounds to less. `src/own_lines.rs` counts
   how often the gap is worked out.
+- **A try to swap two cards works out only what the two change (2026-12-24).** TALA prices the
+  whole diagram for every two cards that try. Here `Parts` (`src/swap.rs`) keeps what the diagram
+  consists of until two cards do swap. Of the crossings those of the two cards' connections are
+  counted anew. The price of a card depends on its own connections and on those of the cards at
+  their other ends, and on the cards that lie in the boxes around the two ends of each; so a card
+  is priced anew where one of the two stood or stands in such a box, and all prices are then added
+  up in the order of the cards, as before: a sum that is corrected instead has other last bits.
+  Whether the cards may stand so is asked of the pairs with one of the two (`Allowed::now_for`): the
+  others stood so before. `length_cache` is asked and filled as before. `src/swap_tries.rs` counts
+  what a try takes, and holds the price of each against that of the whole diagram, bit by bit.
 
 ## How it is checked
 
