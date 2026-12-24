@@ -1026,6 +1026,12 @@ one, taken before the move.
   through behind the list. `src/own_lines.rs` counts what is gone through, and arranges seeded
   diagrams once with nothing filed, as before, and once with the lists: the same drawing to the
   last bit.
+- **The gap two cards must keep is worked out only where they are near (2026-12-24).** It depends on
+  the connections between the two and their labels, and TALA works it out for every pair it holds
+  against each other. `Graph::comes_too_close` first asks with the widest gap the card can have to
+  keep to any other, which is filed with its connections: what is not within that is not within the
+  one the two must keep, as a sum with more in it never rounds to less. `src/own_lines.rs` counts
+  how often the gap is worked out.
 
 ## How it is checked
 

@@ -142,6 +142,9 @@ pub struct Lines {
     indices: Vec<usize>,
     /// How many connections there were.
     filed: usize,
+    /// Per card the widest gap it can have to keep to another: no label of a connection of its own
+    /// needs more room.
+    widest_gaps: Vec<f64>,
 }
 
 impl Lines {
@@ -161,13 +164,15 @@ impl Lines {
         }
         let mut next = starts.clone();
         let mut indices = vec![0; starts[cards]];
+        let mut widest_gaps = vec![NODE_GAP; cards];
         for (index, edge) in edges.iter().enumerate() {
             for end in ends(edge) {
                 indices[next[end]] = index;
                 next[end] += 1;
+                widest_gaps[end] = widest_gaps[end].max(CONNECTED_NODE_GAP).max(edge.min_width).max(edge.min_height);
             }
         }
-        Lines { starts, indices, filed: edges.len() }
+        Lines { starts, indices, filed: edges.len(), widest_gaps }
     }
 
     /// The list of a card, and how many connections it was made from.
@@ -489,6 +494,30 @@ impl Graph {
             Side::Left | Side::Right => horizontal,
             Side::Neither => horizontal.min(vertical),
         }
+    }
+
+    /// Would the card `moving`, with its top-left corner at `at`, come closer to `other` than the
+    /// gap the two must keep?
+    pub fn comes_too_close(&self, moving: usize, other: usize, at: Point) -> bool {
+        count(Work::PlacesTried, 1);
+        let (node, second) = (&self.nodes[moving], &self.nodes[other]);
+        let closer_than = |gap: f64| {
+            at.x < second.top_left.x + second.width + gap
+                && at.x + node.width + gap > second.top_left.x
+                && at.y < second.top_left.y + second.height + gap
+                && at.y + node.height + gap > second.top_left.y
+        };
+        // Most cards are nowhere near: what is not within the widest gap is not within the one
+        // the two must keep, which is worked out only for the rest. Rounding changes nothing of
+        // that: a sum with more in it never rounds to less.
+        closer_than(self.widest_gap(moving)) && closer_than(self.gap_between(moving, other, at))
+    }
+
+    /// No gap the card must keep to another is wider.
+    fn widest_gap(&self, node: usize) -> f64 {
+        // Of connections that are not filed nothing is known.
+        let filed = self.lines.filed == self.edges.len();
+        self.lines.widest_gaps.get(node).copied().filter(|_| filed).unwrap_or(f64::INFINITY)
     }
 
     /// On which side of `other` the card `moving` is when its top-left corner is at `at`.

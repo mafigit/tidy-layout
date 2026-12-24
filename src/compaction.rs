@@ -12,7 +12,6 @@
 //! grid (`top_left` in cells), with sizes they are boxes in pixels. For plain cards; no fixed
 //! places.
 
-use crate::counted::{Work, count};
 use crate::graph::{Graph, Point};
 use crate::placement::precision_compare;
 use crate::placementcost::{edge_length::node_edge_length, symmetry::node_symmetry};
@@ -233,13 +232,7 @@ fn candidate_moves(graph: &Graph, node: usize, options: &Options, floor_decrease
 /// TALA `doesOverlapAt`: would the card at `point` come closer to `other` than the gap the two
 /// must keep there?
 pub(crate) fn overlaps_at(graph: &Graph, node: usize, other: usize, point: Point) -> bool {
-    let (card, second) = (&graph.nodes[node], &graph.nodes[other]);
-    count(Work::PlacesTried, 1);
-    let delta = graph.gap_between(node, other, point);
-    point.x < second.right() + delta
-        && second.top_left.x < point.x + card.width + delta
-        && point.y < second.bottom() + delta
-        && second.top_left.y < point.y + card.height + delta
+    graph.comes_too_close(node, other, point)
 }
 
 /// TALA `shiftSubgraphs`: a card that sees no card behind it moves back together with the cards

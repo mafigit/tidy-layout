@@ -13,7 +13,6 @@
 //!
 //! `minimizingSelf` is on when the optimizer moves a card, off when the editor asks for a place.
 
-use crate::counted::{Work, count};
 use crate::graph::{Graph, Point};
 use crate::placementcost::{edge_length, symmetry::node_symmetry};
 use crate::policy::MAX_SEARCH_RINGS;
@@ -44,23 +43,9 @@ fn is_occupied(graph: &Graph, point: Point) -> bool {
 /// Would the card, with its top-left corner at `point`, come closer to another card than the
 /// gap the two must keep?
 pub fn does_overlap(graph: &Graph, moving: usize, point: Point) -> bool {
-    let node = &graph.nodes[moving];
-    let right = point.x + node.width;
-    let bottom = point.y + node.height;
-    let too_close = |index: usize| {
-        if index == moving {
-            return false;
-        }
-        count(Work::PlacesTried, 1);
-        let other = &graph.nodes[index];
-        let delta = graph.gap_between(moving, index, point);
-        point.x < other.top_left.x + other.width + delta
-            && right + delta > other.top_left.x
-            && point.y < other.top_left.y + other.height + delta
-            && bottom + delta > other.top_left.y
-    };
+    let too_close = |index: usize| index != moving && graph.comes_too_close(moving, index, point);
     match &graph.near {
-        Some(near) => near.any_over(point, Point { x: right, y: bottom }, too_close),
+        Some(near) => near.any_over(point, Point { x: point.x + graph.nodes[moving].width, y: point.y + graph.nodes[moving].height }, too_close),
         None => (0..graph.nodes.len()).any(too_close),
     }
 }

@@ -236,7 +236,8 @@ fn a_card_is_given_its_connections_in_their_order_whether_they_are_filed_or_not(
             let card = below(random, count);
             graph.edges.insert(below(random, graph.edges.len() + 1), Edge::plain(card, card));
         }
-        graph.lines = Lines::of(count, &graph.edges);
+        // The last card is one that the lists do not know, in some.
+        graph.lines = Lines::of(count - usize::from(round % 5 == 0), &graph.edges);
         // Some that joined the graph since, and a card with them.
         if round % 3 == 0 {
             graph.nodes.push(graph.nodes[0].clone());
@@ -248,14 +249,56 @@ fn a_card_is_given_its_connections_in_their_order_whether_they_are_filed_or_not(
         for card in 0..graph.nodes.len() {
             let all: Vec<usize> = (0..graph.edges.len()).filter(|index| graph.edges[*index].from == card || graph.edges[*index].to == card).collect();
             assert_eq!(graph.all_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), all);
-            let in_sight: Vec<usize> = all.iter().copied().filter(|index| !graph.hidden.contains(index)).collect();
-            assert_eq!(graph.indexed_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), in_sight);
+            let in_sight = |list: &[usize]| list.iter().copied().filter(|index| !graph.hidden.contains(index)).collect::<Vec<_>>();
+            assert_eq!(graph.indexed_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), in_sight(&all));
             for other in 0..graph.nodes.len() {
                 let connected = graph.edges.iter().any(|edge| (edge.from == card && edge.to == other) || (edge.from == other && edge.to == card));
                 assert_eq!(graph.are_connected(card, other), connected);
             }
             asked += all.len();
         }
+        // A card's own list goes first, in its own order; who asks for all gets them as before.
+        let mut own: Vec<Vec<usize>> = (0..graph.nodes.len()).map(|card| graph.all_edges_of(card).map(|(index, _)| index).collect()).collect();
+        let filed = own.clone();
+        own.iter_mut().for_each(|list| list.reverse());
+        graph.own_edges = own.clone();
+        for card in 0..graph.nodes.len() {
+            let in_sight: Vec<usize> = own[card].iter().copied().filter(|index| !graph.hidden.contains(index)).collect();
+            assert_eq!(graph.indexed_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), in_sight);
+            assert_eq!(graph.all_edges_of(card).map(|(index, _)| index).collect::<Vec<_>>(), filed[card]);
+        }
     }
     assert!(asked > 5000, "{asked}");
+}
+
+#[test]
+fn a_card_comes_too_close_where_the_gap_between_the_two_says_so_and_nowhere_else() {
+    let random = &mut GoRand::new(11);
+    let (mut close, mut clear) = (0, 0);
+    for round in 0..600 {
+        let mut graph = diagram(SORTS[round % SORTS.len()], 3 + below(random, 8), round as i64);
+        for edge in &mut graph.edges {
+            // Labels wider than high and higher than wide, some with less room than the plain gap.
+            (edge.min_width, edge.min_height) = [(0.0, 0.0), (180.0, 18.0), (30.0, 260.0), (12.0, 9.0)][below(random, 4)];
+        }
+        graph.lines = Lines::of(graph.nodes.len(), &graph.edges);
+        if round % 3 == 0 {
+            let (from, to) = (below(random, graph.nodes.len() - 1), graph.nodes.len() - 1);
+            graph.edges.push(Edge { from, to, min_width: 400.0, min_height: 300.0 });
+        }
+        for moving in 0..graph.nodes.len() {
+            for other in (0..graph.nodes.len()).filter(|other| *other != moving) {
+                let (card, second) = (graph.nodes[moving].clone(), graph.nodes[other].clone());
+                // Around the other card, near the edge of what the widest gap allows, to the pixel.
+                let gap = [0.0, 19.0, 20.0, 21.0, 59.0, 60.0, 61.0, 180.0, 259.0, 260.0, 299.0][below(random, 11)];
+                let x = [second.top_left.x - card.width - gap, second.right() + gap, second.top_left.x][below(random, 3)];
+                let y = [second.top_left.y - card.height - gap, second.bottom() + gap, second.top_left.y][below(random, 3)];
+                let delta = graph.gap_between(moving, other, Point { x, y });
+                let expected = x < second.right() + delta && x + card.width + delta > second.top_left.x && y < second.bottom() + delta && y + card.height + delta > second.top_left.y;
+                assert_eq!(graph.comes_too_close(moving, other, Point { x, y }), expected, "round {round}, {moving} and {other} at {x}, {y}");
+                *if expected { &mut close } else { &mut clear } += 1;
+            }
+        }
+    }
+    assert!(close > 5000 && clear > 5000, "{close} close, {clear} clear");
 }
