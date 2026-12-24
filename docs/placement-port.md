@@ -695,9 +695,11 @@ one, taken before the move.
 - **A map has no order.** `BalanceSymmetry` keeps a card's neighbours in a Go map, which
   gives them in another order at every run. `AxisScore` measures against the first of the
   largest, and the first two say which way the card moves. For three or more neighbours of
-  the same height that are a little out of line, TALA's answer could change from run to
-  run. The port takes them in the order of the card's connections. No recorded or probe
-  diagram differs.
+  the same height that are a little out of line, TALA's answer can change from run to
+  run. The port takes them in the order of the card's connections. No recorded diagram
+  differs, and one probe diagram of 36,000 (2026-12-24, `probe_stages write <file> 20000 91 14`,
+  number 1683 from 0): asked 200 times, TALA left a card where it was 179 times, as the port
+  does, and moved it 21 times.
 - **Left out of the balance and equidistance stages**, because it cannot change an answer
   (each has a comment): in `BalanceSymmetry`, passing over a card with fewer than two
   connections (it has fewer than two neighbours, and is passed over for that); in
