@@ -6,6 +6,7 @@
 //! `Graph.ComputeCellSize` (graph.go), `Node.deltaToGuarded` (node.go) and `Cluster.Resize`,
 //! `Cluster.ArrangeClusterNodes` (cluster.go).
 
+use crate::counted::{Work, count};
 use crate::near::Near;
 use crate::policy::{CONNECTED_NODE_GAP, MIN_CELL_SIZE, NODE_GAP};
 
@@ -466,6 +467,7 @@ impl Graph {
     /// they lie to each other. TALA `deltaToGuarded`, for plain boxes: no tables, no self-loops
     /// and no label margins on the cards themselves.
     pub fn gap_between(&self, moving: usize, other: usize, at: Point) -> f64 {
+        count(Work::GapsWorkedOut, 1);
         let mut connected = false;
         let mut label_width = f64::NEG_INFINITY;
         let mut label_height = f64::NEG_INFINITY;

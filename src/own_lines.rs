@@ -7,6 +7,7 @@
 //! last bit.
 
 use crate::api::{ArrangeRequest, Card, Connection, LabelSize, arrange};
+use crate::counted::{Work, so_far};
 use crate::gorand::GoRand;
 use crate::graph::{Edge, Graph, LINES_GIVEN, LOOKED_AT, Lines, NOTHING_FILED, Node, Point};
 use crate::pipeline::{Drawing, layout};
@@ -150,6 +151,18 @@ fn a_card_that_asks_for_its_connections_goes_through_its_own_and_not_through_all
         let (small, large) = (looked_at_for_each(sort, 10), looked_at_for_each(sort, 20));
         // A connection has two ends, and a few steps ask for one of them alone.
         assert!(small < 1.5 && large < 1.5, "{sort:?}: {small} looked at for each that was the card's own, and {large} among twice as many cards");
+    }
+}
+
+#[test]
+fn the_gap_between_two_cards_far_apart_is_not_worked_out() {
+    for sort in SORTS {
+        let counted = || (so_far(Work::GapsWorkedOut), so_far(Work::PlacesTried));
+        let before = counted();
+        let arranged = (1..=3).filter(|seed| layout(&diagram(sort, 20, *seed), *seed).is_ok()).count();
+        let (gaps, held) = (counted().0 - before.0, counted().1 - before.1);
+        assert!(arranged > 0 && held > 10_000, "{sort:?}: {held} held: the test says nothing");
+        assert!(gaps < held / 3, "{sort:?}: a card was held against another {held} times, and the gap worked out {gaps} times");
     }
 }
 

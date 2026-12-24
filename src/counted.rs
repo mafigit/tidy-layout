@@ -23,6 +23,8 @@ pub(crate) enum Work {
     LabelsLookedAt,
     /// A card held against a place another card could get.
     PlacesTried,
+    /// The gap a card must keep to another worked out from the connections between the two.
+    GapsWorkedOut,
 }
 
 #[cfg(test)]
@@ -35,6 +37,12 @@ thread_local! {
 pub(crate) fn count(_work: Work, _amount: usize) {
     #[cfg(test)]
     COUNTS.with_borrow_mut(|counts| counts[_work as usize] += _amount);
+}
+
+/// How much of it was counted so far in this test.
+#[cfg(test)]
+pub(crate) fn so_far(work: Work) -> usize {
+    COUNTS.with_borrow(|counts| counts[work as usize])
 }
 
 #[cfg(test)]

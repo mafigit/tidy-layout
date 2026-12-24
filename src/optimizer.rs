@@ -17,6 +17,7 @@
 //! abductions of the clusters). Not ported: cards that belong to a tree (`NodeToTree`), fixed
 //! places, cards without connections that are "near" another.
 
+use crate::counted::{Work, count};
 use crate::gorand::GoRand;
 use crate::graph::{Arrangement, Graph, Node, Point, Vessel};
 use crate::placement::{
@@ -174,6 +175,7 @@ pub(crate) fn reachable(graph: &Graph, start: usize, ignore: usize) -> Vec<usize
 /// Does the first card, where it is, come closer to the second than the gap they must keep?
 fn too_close(graph: &Graph, first: usize, second: usize) -> bool {
     let (a, b) = (&graph.nodes[first], &graph.nodes[second]);
+    count(Work::PlacesTried, 1);
     let delta = graph.gap_between(first, second, a.top_left);
     a.top_left.x < b.right() + delta
         && a.right() + delta > b.top_left.x
